@@ -1,0 +1,481 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile stored strictly under /users/{userId}. Private to owner only.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 180
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "schemaVersion": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "displayName", "email", "schemaVersion", "createdAt", "updatedAt"]
+    },
+    "UserSettings": {
+      "title": "UserSettings",
+      "description": "Per-user StudySprint settings document stored at /users/{userId}/settings/main.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "weeklyGoalHours": {
+          "type": "number"
+        },
+        "weeklyGoalCompletionTarget": {
+          "type": "number"
+        },
+        "dailyStreakGoalMinutes": {
+          "type": "number"
+        },
+        "selectedSubjects": {
+          "type": "array"
+        },
+        "subjectSessionGoals": {
+          "type": "object"
+        },
+        "subjectPreferences": {
+          "type": "object"
+        },
+        "theme": {
+          "type": "string",
+          "enum": ["dark", "light", "system"],
+          "maxLength": 16
+        },
+        "preferredMode": {
+          "type": "string",
+          "enum": ["online", "offline"],
+          "maxLength": 16
+        },
+        "streakFreezes": { "type": "integer" },
+        "streakFreezeDates": { "type": "array" },
+        "subjectGradeTargets": { "type": "array" },
+        "customChallenges": { "type": "array" },
+        "subjectPomodoroPresets": { "type": "object" },
+        "remindersEnabled": { "type": "boolean" },
+        "accentColor": {
+          "type": "string",
+          "enum": ["orange", "indigo", "teal", "emerald", "rose"],
+          "maxLength": 20
+        },
+        "compactMode": { "type": "boolean" },
+        "timerChimeEnabled": { "type": "boolean" },
+        "dashboardWidgets": { "type": "object" },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "weeklyGoalHours",
+        "weeklyGoalCompletionTarget",
+        "dailyStreakGoalMinutes",
+        "selectedSubjects",
+        "subjectSessionGoals",
+        "subjectPreferences",
+        "theme",
+        "preferredMode",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StudySessionDoc": {
+      "title": "StudySessionDoc",
+      "description": "Logged study session owned by a user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "maxLength": 16 },
+        "subject": { "type": "string", "maxLength": 100 },
+        "topic": { "type": "string", "maxLength": 240 },
+        "minutes": { "type": "number" },
+        "confidence": { "type": "integer" },
+        "source": { "type": "string", "maxLength": 32 },
+        "sourceRefId": { "type": "string", "maxLength": 200 },
+        "plannedMinutes": { "type": "number" },
+        "chapterId": { "type": "string", "maxLength": 128 },
+        "isSample": { "type": "boolean" },
+        "loggedAtHour": { "type": "integer" },
+        "distractions": { "type": "array" },
+        "reflectionNote": { "type": "string", "maxLength": 1000 },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "date", "subject", "topic", "minutes", "confidence", "createdAt", "updatedAt"]
+    },
+    "ExamDoc": {
+      "title": "ExamDoc",
+      "description": "Upcoming exam countdown owned by a user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 160 },
+        "date": { "type": "string", "maxLength": 16 },
+        "subject": { "type": "string", "maxLength": 100 },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "name", "date", "subject", "createdAt", "updatedAt"]
+    },
+    "TaskDoc": {
+      "title": "TaskDoc",
+      "description": "Academic task or checklist item owned by a user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 240 },
+        "subject": { "type": "string", "maxLength": 100 },
+        "completed": { "type": "boolean" },
+        "category": { "type": "string", "maxLength": 40 },
+        "priority": { "type": "string", "maxLength": 20 },
+        "dueDate": { "type": "string", "maxLength": 16 },
+        "recurrence": { "type": "string", "maxLength": 20 },
+        "chapterId": { "type": "string", "maxLength": 128 },
+        "examId": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "substeps": { "type": "array" },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "title", "subject", "completed", "createdAt", "updatedAt"]
+    },
+    "PlannerBlockDoc": {
+      "title": "PlannerBlockDoc",
+      "description": "Weekly study planner block owned by a user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dayOfWeek": { "type": "integer" },
+        "startTime": { "type": "string", "maxLength": 16 },
+        "durationMinutes": { "type": "number" },
+        "subject": { "type": "string", "maxLength": 100 },
+        "topic": { "type": "string", "maxLength": 240 },
+        "priority": { "type": "string", "maxLength": 20 },
+        "blockType": { "type": "string", "maxLength": 20 },
+        "completedDates": { "type": "array" },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "dayOfWeek", "startTime", "durationMinutes", "subject", "topic", "completedDates", "createdAt", "updatedAt"]
+    },
+    "SubjectDoc": {
+      "title": "SubjectDoc",
+      "description": "Academic subject metadata owned by a user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 100 },
+        "category": { "type": "string", "maxLength": 40 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "branches": { "type": "array" },
+        "targetGrade": { "type": "string", "maxLength": 40 },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "name", "category", "branches", "createdAt", "updatedAt"]
+    },
+    "ChapterDoc": {
+      "title": "ChapterDoc",
+      "description": "Syllabus chapter owned by a user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subjectId": { "type": "string", "maxLength": 128 },
+        "subjectName": { "type": "string", "maxLength": 100 },
+        "branch": { "type": "string", "maxLength": 100 },
+        "title": { "type": "string", "maxLength": 200 },
+        "orderIndex": { "type": "integer" },
+        "status": { "type": "string", "maxLength": 32 },
+        "difficulty": { "type": "integer" },
+        "confidence": { "type": "integer" },
+        "important": { "type": "boolean" },
+        "notesSummary": { "type": "string", "maxLength": 2000 },
+        "topics": { "type": "array" },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "subjectId", "subjectName", "title", "orderIndex", "status", "difficulty", "confidence", "important", "topics", "createdAt", "updatedAt"]
+    },
+    "NoteDoc": {
+      "title": "NoteDoc",
+      "description": "Study note text and metadata owned by a user. Binary PDF/image files remain in local IndexedDB.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 240 },
+        "subject": { "type": "string", "maxLength": 100 },
+        "chapter": { "type": "string", "maxLength": 160 },
+        "folder": { "type": "string", "maxLength": 120 },
+        "content": { "type": "string", "maxLength": 100000 },
+        "important": { "type": "boolean" },
+        "attachmentIds": { "type": "array" },
+        "chapterId": { "type": "string", "maxLength": 128 },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "lastAccessedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "title", "subject", "chapter", "folder", "content", "important", "attachmentIds", "createdAt", "updatedAt"]
+    },
+    "FlashcardDeckDoc": {
+      "title": "FlashcardDeckDoc",
+      "description": "Flashcard deck owned by a user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 200 },
+        "subject": { "type": "string", "maxLength": 100 },
+        "chapter": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "isSample": { "type": "boolean" },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "title", "subject", "chapter", "createdAt", "updatedAt"]
+    },
+    "FlashcardDoc": {
+      "title": "FlashcardDoc",
+      "description": "Spaced repetition flashcard owned by a user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "deckId": { "type": "string", "maxLength": 128 },
+        "subject": { "type": "string", "maxLength": 100 },
+        "chapter": { "type": "string", "maxLength": 160 },
+        "front": { "type": "string", "maxLength": 4000 },
+        "back": { "type": "string", "maxLength": 8000 },
+        "hint": { "type": "string", "maxLength": 1000 },
+        "easeFactor": { "type": "number" },
+        "intervalDays": { "type": "number" },
+        "repetitions": { "type": "integer" },
+        "lapses": { "type": "integer" },
+        "nextReviewDate": { "type": "string", "maxLength": 16 },
+        "lastReviewedAt": { "type": "string", "maxLength": 64 },
+        "isSample": { "type": "boolean" },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "deckId", "subject", "chapter", "front", "back", "easeFactor", "intervalDays", "repetitions", "lapses", "nextReviewDate", "createdAt", "updatedAt"]
+    },
+    "QuizQuestionDoc": {
+      "title": "QuizQuestionDoc",
+      "description": "Quiz Studio question owned by a user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subject": { "type": "string", "maxLength": 100 },
+        "topic": { "type": "string", "maxLength": 160 },
+        "format": {
+          "type": "string",
+          "enum": ["mcq", "multi-select", "true-false", "recall", "fill-blank", "numeric", "matching", "ordering", "assertion-reason"],
+          "maxLength": 32
+        },
+        "prompt": { "type": "string", "maxLength": 4000 },
+        "options": { "type": "array" },
+        "correctOptionIndex": { "type": "integer" },
+        "correctOptionIndices": { "type": "array" },
+        "acceptedAnswers": { "type": "array" },
+        "numericAnswer": { "type": "number" },
+        "numericTolerance": { "type": "number" },
+        "matchingPairs": { "type": "array" },
+        "orderingItems": { "type": "array" },
+        "assertionText": { "type": "string", "maxLength": 2000 },
+        "reasonText": { "type": "string", "maxLength": 2000 },
+        "expectedAnswer": { "type": "string", "maxLength": 4000 },
+        "explanation": { "type": "string", "maxLength": 2000 },
+        "difficulty": { "type": "string", "maxLength": 20 },
+        "attemptsCount": { "type": "integer" },
+        "correctCount": { "type": "integer" },
+        "lastResult": { "type": "string", "maxLength": 20 },
+        "lastAttemptedAt": { "type": "string", "maxLength": 64 },
+        "isSample": { "type": "boolean" },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "subject", "topic", "format", "prompt", "expectedAnswer", "difficulty", "attemptsCount", "correctCount", "createdAt", "updatedAt"]
+    },
+    "QuizAttemptDoc": {
+      "title": "QuizAttemptDoc",
+      "description": "Completed Quiz Studio attempt owned by a user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "maxLength": 16 },
+        "completedAt": { "type": "string", "maxLength": 64 },
+        "mode": { "type": "string", "maxLength": 32 },
+        "subjectFilter": { "type": "string", "maxLength": 100 },
+        "topicFilter": { "type": "string", "maxLength": 160 },
+        "examId": { "type": "string", "maxLength": 128 },
+        "examName": { "type": "string", "maxLength": 160 },
+        "timeLimitMinutes": { "type": "integer" },
+        "flaggedCount": { "type": "integer" },
+        "totalQuestions": { "type": "integer" },
+        "correctCount": { "type": "integer" },
+        "accuracyPercent": { "type": "number" },
+        "durationSeconds": { "type": "number" },
+        "weakTopics": { "type": "array" },
+        "questionResults": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "date", "completedAt", "mode", "subjectFilter", "totalQuestions", "correctCount", "accuracyPercent", "durationSeconds", "weakTopics", "questionResults", "createdAt", "updatedAt"]
+    },
+    "AIChatDoc": {
+      "title": "AIChatDoc",
+      "description": "Persisted per-subject AI tutor chat thread owned by a user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subject": { "type": "string", "maxLength": 100 },
+        "title": { "type": "string", "maxLength": 200 },
+        "messages": { "type": "array" },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "subject", "title", "messages", "clientUpdatedAt", "createdAt", "updatedAt"]
+    },
+    "SharedDeckDoc": {
+      "title": "SharedDeckDoc",
+      "description": "Collaborative flashcard deck shared by code among authenticated study group members.",
+      "type": "object",
+      "properties": {
+        "shareCode": { "type": "string", "maxLength": 24, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerName": { "type": "string", "maxLength": 100 },
+        "title": { "type": "string", "maxLength": 160 },
+        "subject": { "type": "string", "maxLength": 100 },
+        "chapter": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 600 },
+        "groupName": { "type": "string", "maxLength": 100 },
+        "cards": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shareCode", "ownerId", "ownerName", "title", "subject", "chapter", "cards", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profile accessible strictly by the authenticated owner."
+    },
+    "/users/{userId}/settings/{settingsId}": {
+      "schema": { "$ref": "#/entities/UserSettings" },
+      "description": "User workspace settings synced per Google account."
+    },
+    "/users/{userId}/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/StudySessionDoc" },
+      "description": "User logged study sessions."
+    },
+    "/users/{userId}/exams/{examId}": {
+      "schema": { "$ref": "#/entities/ExamDoc" },
+      "description": "User exam countdown records."
+    },
+    "/users/{userId}/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/TaskDoc" },
+      "description": "User tasks and study checklist items."
+    },
+    "/users/{userId}/plannerBlocks/{blockId}": {
+      "schema": { "$ref": "#/entities/PlannerBlockDoc" },
+      "description": "User weekly planner study blocks."
+    },
+    "/users/{userId}/subjects/{subjectId}": {
+      "schema": { "$ref": "#/entities/SubjectDoc" },
+      "description": "User academic subjects."
+    },
+    "/users/{userId}/chapters/{chapterId}": {
+      "schema": { "$ref": "#/entities/ChapterDoc" },
+      "description": "User syllabus chapters."
+    },
+    "/users/{userId}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/NoteDoc" },
+      "description": "User text/markdown notes (binary files remain local in IndexedDB)."
+    },
+    "/users/{userId}/flashcardDecks/{deckId}": {
+      "schema": { "$ref": "#/entities/FlashcardDeckDoc" },
+      "description": "User flashcard decks."
+    },
+    "/users/{userId}/flashcards/{cardId}": {
+      "schema": { "$ref": "#/entities/FlashcardDoc" },
+      "description": "User spaced repetition flashcards."
+    },
+    "/users/{userId}/quizQuestions/{questionId}": {
+      "schema": { "$ref": "#/entities/QuizQuestionDoc" },
+      "description": "User Quiz Studio questions."
+    },
+    "/users/{userId}/quizAttempts/{attemptId}": {
+      "schema": { "$ref": "#/entities/QuizAttemptDoc" },
+      "description": "User Quiz Studio attempt history."
+    },
+    "/users/{userId}/aiChats/{chatId}": {
+      "schema": { "$ref": "#/entities/AIChatDoc" },
+      "description": "User persisted AI tutor chat threads per subject."
+    },
+    "/sharedDecks/{shareCode}": {
+      "schema": { "$ref": "#/entities/SharedDeckDoc" },
+      "description": "Collaborative flashcard decks shared by code among authenticated StudySprint users."
+    }
+  }
+}

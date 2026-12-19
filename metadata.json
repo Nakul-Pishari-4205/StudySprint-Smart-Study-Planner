@@ -1,0 +1,8 @@
+{
+  "name": "StudySprint — Smart Study Planner",
+  "description": "Plan Smarter. Study Better. Achieve More. A responsive, offline-ready personal study tracker for logging sessions, monitoring subject balance, tracking weekly goals, and receiving smart study insights.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
