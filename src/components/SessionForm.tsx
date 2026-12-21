@@ -18,6 +18,8 @@ interface SessionFormProps {
   presetSubject?: string;
   presetMinutes?: number;
   presetTopic?: string;
+  presetConfidence?: ConfidenceLevel;
+  presetReflectionNote?: string;
   existingSubjects?: string[];
   onSubmit: (data: StudySessionInput) => void;
   onCancel?: () => void;
@@ -39,6 +41,8 @@ export const SessionForm: React.FC<SessionFormProps> = ({
   presetSubject,
   presetMinutes,
   presetTopic,
+  presetConfidence,
+  presetReflectionNote,
   existingSubjects = [],
   onSubmit,
   onCancel,
@@ -108,7 +112,7 @@ export const SessionForm: React.FC<SessionFormProps> = ({
   );
   const [minutesBadInput, setMinutesBadInput] = useState<boolean>(false);
   const [confidence, setConfidence] = useState<ConfidenceLevel | null>(
-    initialSession?.confidence ?? null
+    initialSession?.confidence ?? presetConfidence ?? null
   );
   const [loggedAtHour, setLoggedAtHour] = useState<number>(
     initialSession?.loggedAtHour ?? new Date().getHours()
@@ -117,7 +121,7 @@ export const SessionForm: React.FC<SessionFormProps> = ({
     initialSession?.distractions ?? []
   );
   const [reflectionNote, setReflectionNote] = useState<string>(
-    initialSession?.reflectionNote ?? ''
+    initialSession?.reflectionNote ?? presetReflectionNote ?? ''
   );
   const [selectedTag, setSelectedTag] = useState<string>(
     initialSession?.tag ?? 'Deep Work'
@@ -141,7 +145,14 @@ export const SessionForm: React.FC<SessionFormProps> = ({
       setReflectionNote(initialSession.reflectionNote ?? '');
       setSelectedTag(initialSession.tag ?? 'Deep Work');
       setErrors({});
-    } else if (presetSubject || presetMinutes || presetDate || presetTopic) {
+    } else if (
+      presetSubject ||
+      presetMinutes ||
+      presetDate ||
+      presetTopic ||
+      presetConfidence !== undefined ||
+      presetReflectionNote !== undefined
+    ) {
       if (presetDate) {
         setDate(presetDate);
         setDateBadInput(false);
@@ -158,9 +169,23 @@ export const SessionForm: React.FC<SessionFormProps> = ({
       if (presetTopic !== undefined) {
         setTopic(presetTopic);
       }
+      if (presetConfidence !== undefined) {
+        setConfidence(presetConfidence);
+      }
+      if (presetReflectionNote !== undefined) {
+        setReflectionNote(presetReflectionNote);
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialSession, presetDate, presetSubject, presetMinutes, presetTopic]);
+  }, [
+    initialSession,
+    presetDate,
+    presetSubject,
+    presetMinutes,
+    presetTopic,
+    presetConfidence,
+    presetReflectionNote,
+  ]);
 
   const validate = (): FormErrors => {
     const nextErrors: FormErrors = {};

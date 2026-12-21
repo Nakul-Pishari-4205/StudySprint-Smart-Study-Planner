@@ -38,16 +38,20 @@ import { BoxDetailModal } from './components/BoxDetailModal';
 import { CommandPalette } from './components/CommandPalette';
 import { ConfettiBurst } from './components/ConfettiBurst';
 import { ConfirmDialog } from './components/ConfirmDialog';
+import { FocusCompletionModal } from './components/FocusCompletionModal';
 import { GoalTargetsModal } from './components/GoalTargetsModal';
 import { MockExamModal } from './components/MockExamModal';
 import { BrandLogo, Navigation } from './components/Navigation';
 import { NotificationCenter } from './components/NotificationCenter';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { PersistentFocusDock } from './components/PersistentFocusDock';
 import { SessionFormModal } from './components/SessionFormModal';
+import { StartupLoadingPage } from './components/StartupLoadingPage';
 import { SubjectManagerModal } from './components/SubjectManagerModal';
 import { ZenFocusModal } from './components/ZenFocusModal';
 import { useAmbientSound } from './hooks/useAmbientSound';
 import { useFocusTimer } from './hooks/useFocusTimer';
+import { useLofiBeats } from './hooks/useLofiBeats';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { useTheme } from './hooks/useTheme';
 import {
@@ -77,6 +81,7 @@ import {
   AcademicSubject,
   AcademicSubjectInput,
   AppConnectivityMode,
+  ConfidenceLevel,
   DEFAULT_ACTIVE_SUBJECTS,
   ExamCountdown,
   FlashcardDeck,
@@ -153,6 +158,7 @@ import {
   saveSubject,
   saveSubjectsBulk,
 } from './utils/indexedDb';
+import { downloadIcsFile } from './utils/icsExport';
 import { computeQuizAnalytics } from './utils/quizAnalytics';
 import { exportWeeklyStudyReportPdf } from './utils/reportExport';
 import {
@@ -217,7 +223,7 @@ export function App() {
   const [hasAcceptedTerms, setHasAcceptedTerms] = useState<boolean>(() =>
     loadTermsAcceptedFromStorage()
   );
-  const [activeSection, setActiveSection] = useState<NavSection>('dashboard');
+  const [activeSection, setActiveSection] = useState<NavSection>('ai-assistant');
   const [sessions, setSessions] = useState<StudySession[]>(() =>
     loadSessionsFromStorage()
   );
@@ -256,6 +262,23 @@ export function App() {
     null
   );
   const [idbReady, setIdbReady] = useState<boolean>(false);
+  const [minSplashDone, setMinSplashDone] = useState<boolean>(false);
+  const [startupDone, setStartupDone] = useState<boolean>(false);
+  const [splashSafetyReady, setSplashSafetyReady] = useState<boolean>(false);
+
+  useEffect(() => {
+    const splashTimer = window.setTimeout(() => setMinSplashDone(true), 950);
+    const safetyTimer = window.setTimeout(() => setSplashSafetyReady(true), 2800);
+    return () => {
+      window.clearTimeout(splashTimer);
+      window.clearTimeout(safetyTimer);
+    };
+  }, []);
+
+  const handleFinishStartup = useCallback(() => {
+    setStartupDone(true);
+  }, []);
+
   const storageEngineRef = useRef<StorageEngineType>('indexeddb');
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authBusy, setAuthBusy] = useState<boolean>(false);
@@ -357,74 +380,25 @@ export function App() {
     scrollToTop();
   }, [activeSection, hasAcceptedTerms, scrollToTop]);
 
-  // Smooth scroll-motion reveal across all .ss-glow-box cards on every section
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const prefersReduced =
-      window.matchMedia &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReduced) return;
+  // Shared Multi-Subject Filter Bar state synchronized across Sessions and Analytics views
+  const [multiSubjectFilters, setMultiSubjectFilters] = useState<string[]>([]);
 
-    const nodes = Array.from(
-      document.querySelectorAll<HTMLElement>('main .ss-glow-box')
-    );
-    if (nodes.length === 0) return;
-
-    const viewportH = window.innerHeight || 900;
-    const belowFold: HTMLElement[] = [];
-
-    nodes.forEach((el, idx) => {
-      el.classList.remove('ss-enter', 'ss-scroll-pending', 'ss-scroll-visible');
-      const rect = el.getBoundingClientRect();
-      if (rect.top <= viewportH * 0.92) {
-        el.style.animationDelay = `${Math.min(idx, 6) * 45}ms`;
-        el.classList.add('ss-enter');
-        el.addEventListener(
-          'animationend',
-          () => {
-            el.classList.remove('ss-enter');
-            el.style.animationDelay = '';
-          },
-          { once: true }
-        );
-      } else {
-        el.style.animationDelay = '';
-        el.classList.add('ss-scroll-pending');
-        belowFold.push(el);
+  const handleToggleMultiSubjectFilter = useCallback((subject: string) => {
+    const trimmed = subject.trim();
+    if (!trimmed) return;
+    const lower = trimmed.toLowerCase();
+    setMultiSubjectFilters((prev) => {
+      const exists = prev.some((item) => item.trim().toLowerCase() === lower);
+      if (exists) {
+        return prev.filter((item) => item.trim().toLowerCase() !== lower);
       }
+      return [...prev, trimmed];
     });
+  }, []);
 
-    if (belowFold.length === 0 || typeof IntersectionObserver === 'undefined') {
-      belowFold.forEach((el) => {
-        el.classList.remove('ss-scroll-pending');
-        el.classList.add('ss-scroll-visible');
-      });
-      return;
-    }
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            const target = entry.target as HTMLElement;
-            target.classList.remove('ss-scroll-pending');
-            target.classList.add('ss-scroll-visible');
-            observer.unobserve(target);
-          }
-        });
-      },
-      {
-        threshold: 0,
-        rootMargin: '0px 0px -12px 0px',
-      }
-    );
-
-    belowFold.forEach((el) => observer.observe(el));
-
-    return () => {
-      observer.disconnect();
-    };
-  }, [activeSection, hasAcceptedTerms]);
+  const handleClearMultiSubjectFilters = useCallback(() => {
+    setMultiSubjectFilters([]);
+  }, []);
 
   // Modal & Dialog State
   const [sessionModalOpen, setSessionModalOpen] = useState(false);
@@ -441,6 +415,12 @@ export function App() {
     undefined
   );
   const [presetTopic, setPresetTopic] = useState<string | undefined>(undefined);
+  const [presetConfidence, setPresetConfidence] = useState<
+    ConfidenceLevel | undefined
+  >(undefined);
+  const [presetReflectionNote, setPresetReflectionNote] = useState<
+    string | undefined
+  >(undefined);
   const [pendingLinkedBlock, setPendingLinkedBlock] =
     useState<LinkedPlannerTimerTarget | null>(null);
 
@@ -504,12 +484,46 @@ export function App() {
     timerChimeEnabled: settings.timerChimeEnabled !== false,
   });
 
-  // Global Cmd+K / Ctrl+K command palette shortcut
+  const shortcutActionsRef = useRef({
+    toggleTimer: () => {},
+    toggleLofi: () => {},
+    toggleZen: () => {},
+    openNewSession: () => {},
+  });
+
+  // Global keyboard shortcuts: Cmd/Ctrl+K Palette, Alt+P Timer, Alt+M Beats, Alt+Z Zen, Alt+N Log Session
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setCommandPaletteOpen((prev) => !prev);
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        const key = e.key.toLowerCase();
+        if (key === 'p') {
+          e.preventDefault();
+          shortcutActionsRef.current.toggleTimer();
+        } else if (key === 'm') {
+          e.preventDefault();
+          shortcutActionsRef.current.toggleLofi();
+        } else if (key === 'z') {
+          e.preventDefault();
+          shortcutActionsRef.current.toggleZen();
+        } else if (key === 'n') {
+          e.preventDefault();
+          shortcutActionsRef.current.openNewSession();
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -526,6 +540,53 @@ export function App() {
     setChannelVolume: handleSetChannelVolume,
     applyMixPreset: handleApplyMixPreset,
   } = useAmbientSound();
+
+  const {
+    lofiBeats,
+    startPlayback: handleStartLofiBeats,
+    pausePlayback: handlePauseLofiBeats,
+    togglePlay: handleToggleLofiBeats,
+    selectTrack: handleSelectLofiTrack,
+    nextTrack: handleNextLofiTrack,
+    prevTrack: handlePrevLofiTrack,
+    setVolume: handleChangeLofiVolume,
+    toggleMute: handleToggleLofiMute,
+    toggleSyncWithTimer: handleToggleLofiSyncWithTimer,
+  } = useLofiBeats();
+
+  const prevFocusTimerSyncRef = useRef({
+    isRunning: focusTimer.isRunning,
+    mode: focusTimer.mode,
+    syncWithTimer: lofiBeats.syncWithTimer,
+  });
+
+  useEffect(() => {
+    const prev = prevFocusTimerSyncRef.current;
+    const isFocusActive = focusTimer.isRunning && focusTimer.mode === 'focus';
+    const wasFocusActive = prev.isRunning && prev.mode === 'focus';
+
+    if (lofiBeats.syncWithTimer) {
+      if (!prev.syncWithTimer && isFocusActive) {
+        void handleStartLofiBeats();
+      } else if (isFocusActive && !wasFocusActive) {
+        void handleStartLofiBeats();
+      } else if (!isFocusActive && wasFocusActive) {
+        handlePauseLofiBeats();
+      }
+    }
+
+    prevFocusTimerSyncRef.current = {
+      isRunning: focusTimer.isRunning,
+      mode: focusTimer.mode,
+      syncWithTimer: lofiBeats.syncWithTimer,
+    };
+  }, [
+    focusTimer.isRunning,
+    focusTimer.mode,
+    lofiBeats.syncWithTimer,
+    handleStartLofiBeats,
+    handlePauseLofiBeats,
+  ]);
 
   const refreshStorageDiagnostics = useCallback(async () => {
     const next = await getStorageDiagnostics(storageEngineRef.current);
@@ -1407,9 +1468,12 @@ export function App() {
     useState<StreakMilestone | null>(null);
   const [confettiTrigger, setConfettiTrigger] = useState(0);
   const [streakPulseActive, setStreakPulseActive] = useState(false);
+  const [goalRingPulseActive, setGoalRingPulseActive] = useState(false);
   const celebratedStreakDaysRef = useRef<number[] | null>(null);
   const prevStreakDaysRef = useRef<number | null>(null);
+  const prevWeeklyMinutesRef = useRef<number | null>(null);
   const streakPulseTimerRef = useRef<number | null>(null);
+  const goalRingPulseTimerRef = useRef<number | null>(null);
 
   const triggerStreakPulse = useCallback(() => {
     setStreakPulseActive(true);
@@ -1422,10 +1486,24 @@ export function App() {
     }, 5000);
   }, []);
 
+  const triggerGoalRingPulse = useCallback(() => {
+    setGoalRingPulseActive(true);
+    if (goalRingPulseTimerRef.current !== null) {
+      window.clearTimeout(goalRingPulseTimerRef.current);
+    }
+    goalRingPulseTimerRef.current = window.setTimeout(() => {
+      setGoalRingPulseActive(false);
+      goalRingPulseTimerRef.current = null;
+    }, 5000);
+  }, []);
+
   useEffect(() => {
     return () => {
       if (streakPulseTimerRef.current !== null) {
         window.clearTimeout(streakPulseTimerRef.current);
+      }
+      if (goalRingPulseTimerRef.current !== null) {
+        window.clearTimeout(goalRingPulseTimerRef.current);
       }
     };
   }, []);
@@ -1441,6 +1519,18 @@ export function App() {
     }
     prevStreakDaysRef.current = analytics.studyStreakDays;
   }, [idbReady, analytics.studyStreakDays, triggerStreakPulse]);
+
+  useEffect(() => {
+    if (!idbReady) return;
+    if (prevWeeklyMinutesRef.current === null) {
+      prevWeeklyMinutesRef.current = analytics.totalMinutesLast7Days;
+      return;
+    }
+    if (analytics.totalMinutesLast7Days > prevWeeklyMinutesRef.current) {
+      triggerGoalRingPulse();
+    }
+    prevWeeklyMinutesRef.current = analytics.totalMinutesLast7Days;
+  }, [idbReady, analytics.totalMinutesLast7Days, triggerGoalRingPulse]);
 
   useEffect(() => {
     if (!idbReady) return;
@@ -1708,13 +1798,16 @@ export function App() {
     minutes?: number,
     dateStr?: string,
     topic?: string,
-    linkedBlock?: LinkedPlannerTimerTarget
+    linkedBlock?: LinkedPlannerTimerTarget,
+    extras?: { confidence?: ConfidenceLevel; reflectionNote?: string }
   ) => {
     setEditingSession(null);
     setPresetDate(dateStr);
     setPresetSubject(subject);
     setPresetMinutes(minutes);
     setPresetTopic(topic);
+    setPresetConfidence(extras?.confidence);
+    setPresetReflectionNote(extras?.reflectionNote);
     setPendingLinkedBlock(linkedBlock ?? null);
     setSessionModalOpen(true);
   };
@@ -1725,6 +1818,8 @@ export function App() {
     setPresetSubject(undefined);
     setPresetMinutes(undefined);
     setPresetTopic(undefined);
+    setPresetConfidence(undefined);
+    setPresetReflectionNote(undefined);
     setPendingLinkedBlock(null);
     setSessionModalOpen(true);
   };
@@ -1818,6 +1913,8 @@ export function App() {
     setPresetSubject(undefined);
     setPresetMinutes(undefined);
     setPresetTopic(undefined);
+    setPresetConfidence(undefined);
+    setPresetReflectionNote(undefined);
     setPendingLinkedBlock(null);
     addToast(
       existingDup ? 'info' : 'success',
@@ -2841,15 +2938,83 @@ export function App() {
     );
 
     setQuizAttempts((prev) => [attempt, ...prev]);
+
+    // Auto-log completed quiz practice into Study Sessions (with sourceRefId dedupe + Undo)
+    let quizSubject =
+      attempt.subjectFilter && attempt.subjectFilter !== 'ALL'
+        ? attempt.subjectFilter
+        : '';
+    if (!quizSubject && attempt.questionResults.length > 0) {
+      const counts: Record<string, number> = {};
+      for (const r of attempt.questionResults) {
+        if (r.subject) {
+          counts[r.subject] = (counts[r.subject] || 0) + 1;
+        }
+      }
+      const ranked = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+      if (ranked[0]) quizSubject = ranked[0][0];
+    }
+    if (!quizSubject) {
+      quizSubject = existingSubjects[0] || 'General';
+    }
+    ensureSubjectRegistered(quizSubject);
+
+    const quizMinutes = Math.max(
+      attempt.totalQuestions >= 3 ? 2 : 1,
+      Math.round((attempt.durationSeconds || 60) / 60)
+    );
+    const quizSourceRef = `quiz::${attempt.id}`;
+    const quizSessionId = generateId('session');
+    const quizConfidence: ConfidenceLevel =
+      attempt.accuracyPercent >= 85
+        ? 5
+        : attempt.accuracyPercent >= 65
+          ? 4
+          : attempt.accuracyPercent >= 45
+            ? 3
+            : 2;
+
+    setSessions((prev) => {
+      if (prev.some((s) => s.sourceRefId === quizSourceRef)) return prev;
+      const autoSession: StudySession = {
+        id: quizSessionId,
+        date: getLocalDateString(),
+        subject: quizSubject,
+        topic: `Quiz Practice (${attempt.correctCount}/${attempt.totalQuestions} · ${attempt.accuracyPercent}%)`,
+        minutes: quizMinutes,
+        confidence: quizConfidence,
+        source: 'quiz',
+        sourceRefId: quizSourceRef,
+        loggedAtHour: new Date().getHours(),
+        ...(attempt.weakTopics.length > 0
+          ? {
+              reflectionNote: `Weak topics flagged: ${attempt.weakTopics
+                .slice(0, 3)
+                .join(', ')}`,
+            }
+          : {}),
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        isSample: false,
+      };
+      return sortSessionsNewestFirst([autoSession, ...prev]);
+    });
+
     addToast(
       attempt.accuracyPercent >= 75 ? 'success' : 'info',
-      `Quiz complete: ${attempt.correctCount}/${attempt.totalQuestions} (${attempt.accuracyPercent}%).${
+      `Quiz complete: ${attempt.correctCount}/${attempt.totalQuestions} (${attempt.accuracyPercent}%) · Logged ${quizMinutes}m ${quizSubject}.${
         attempt.weakTopics.length > 0
           ? ` ${attempt.weakTopics.length} weak ${
               attempt.weakTopics.length === 1 ? 'topic' : 'topics'
             } flagged.`
           : ''
-      }`
+      }`,
+      {
+        label: 'Undo Log',
+        onUndo: () => {
+          setSessions((prev) => prev.filter((s) => s.id !== quizSessionId));
+        },
+      }
     );
   };
 
@@ -3158,6 +3323,102 @@ export function App() {
     );
   };
 
+  const flashcardSprintRef = useRef<{
+    count: number;
+    startedAtMs: number;
+    subjects: Record<string, number>;
+    ratingScores: number[];
+    idleTimer: number | null;
+  }>({
+    count: 0,
+    startedAtMs: 0,
+    subjects: {},
+    ratingScores: [],
+    idleTimer: null,
+  });
+
+  const flushFlashcardSprintRef = useRef<() => void>(() => {});
+  flushFlashcardSprintRef.current = () => {
+    const sprint = flashcardSprintRef.current;
+    if (sprint.idleTimer !== null) {
+      window.clearTimeout(sprint.idleTimer);
+      sprint.idleTimer = null;
+    }
+    if (sprint.count < 3) {
+      sprint.count = 0;
+      sprint.startedAtMs = 0;
+      sprint.subjects = {};
+      sprint.ratingScores = [];
+      return;
+    }
+    const totalCards = sprint.count;
+    const elapsedMin = Math.max(
+      2,
+      Math.round((Date.now() - sprint.startedAtMs) / 60000)
+    );
+    const rankedSubjects = Object.entries(sprint.subjects).sort(
+      (a, b) => b[1] - a[1]
+    );
+    const primarySubject =
+      rankedSubjects[0]?.[0] || existingSubjects[0] || 'General';
+    const avgScore =
+      sprint.ratingScores.reduce((acc, v) => acc + v, 0) /
+      Math.max(1, sprint.ratingScores.length);
+    const confidence: ConfidenceLevel =
+      avgScore >= 3.5 ? 5 : avgScore >= 2.8 ? 4 : avgScore >= 2.0 ? 3 : 2;
+    const sourceRefId = `sm2::${sprint.startedAtMs}`;
+    const sprintSessionId = generateId('session');
+    const nowIso = new Date().toISOString();
+
+    sprint.count = 0;
+    sprint.startedAtMs = 0;
+    sprint.subjects = {};
+    sprint.ratingScores = [];
+
+    ensureSubjectRegistered(primarySubject);
+    setSessions((prev) => {
+      if (prev.some((s) => s.sourceRefId === sourceRefId)) return prev;
+      const autoSession: StudySession = {
+        id: sprintSessionId,
+        date: getLocalDateString(),
+        subject: primarySubject,
+        topic: `SM-2 Flashcard Sprint (${totalCards} cards)`,
+        minutes: elapsedMin,
+        confidence,
+        source: 'sm2',
+        sourceRefId,
+        loggedAtHour: new Date().getHours(),
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        isSample: false,
+      };
+      return sortSessionsNewestFirst([autoSession, ...prev]);
+    });
+
+    addToast(
+      'success',
+      `Auto-logged ${elapsedMin}m ${primarySubject} SM-2 review (${totalCards} cards).`,
+      {
+        label: 'Undo Log',
+        onUndo: () => {
+          setSessions((prev) => prev.filter((s) => s.id !== sprintSessionId));
+        },
+      }
+    );
+  };
+
+  useEffect(() => {
+    if (activeSection !== 'flashcards') {
+      flushFlashcardSprintRef.current();
+    }
+  }, [activeSection]);
+
+  useEffect(() => {
+    return () => {
+      flushFlashcardSprintRef.current();
+    };
+  }, []);
+
   const handleReviewFlashcard = (cardId: string, rating: FlashcardRating) => {
     let updatedCard: FlashcardItem | undefined;
     const next = flashcards.map((c) => {
@@ -3168,6 +3429,22 @@ export function App() {
     setFlashcards(next);
     if (updatedCard) {
       persistCards(next, updatedCard);
+      const sprint = flashcardSprintRef.current;
+      if (sprint.count === 0) {
+        sprint.startedAtMs = Date.now();
+      }
+      sprint.count += 1;
+      const subj = updatedCard.subject || 'General';
+      sprint.subjects[subj] = (sprint.subjects[subj] || 0) + 1;
+      const score =
+        rating === 'easy' ? 4 : rating === 'good' ? 3 : rating === 'hard' ? 2 : 1;
+      sprint.ratingScores.push(score);
+      if (sprint.idleTimer !== null) {
+        window.clearTimeout(sprint.idleTimer);
+      }
+      sprint.idleTimer = window.setTimeout(() => {
+        flushFlashcardSprintRef.current();
+      }, 4500);
     }
   };
 
@@ -3288,6 +3565,93 @@ export function App() {
     addToast(
       'success',
       `Saved to "${targetDeck.title}" flashcards due today.`
+    );
+  };
+
+  const handleConvertMissedQuestionsToFlashcards = (questionIds: string[]) => {
+    const idSet = new Set(questionIds);
+    const matchingQuestions = quizQuestions.filter((q) => idSet.has(q.id));
+    if (matchingQuestions.length === 0) {
+      addToast('info', 'No missed questions found in Question Bank to convert.');
+      return;
+    }
+
+    const existingPromptSet = new Set(
+      flashcards.map(
+        (c) => `${c.subject.toLowerCase()}::${c.front.trim().toLowerCase()}`
+      )
+    );
+    const workingDecks = [...flashcardDecks];
+    const createdDecks: FlashcardDeck[] = [];
+    const createdCards: FlashcardItem[] = [];
+    const nowIso = new Date().toISOString();
+    const todayDate = getLocalDateString();
+
+    for (const q of matchingQuestions) {
+      const key = `${q.subject.toLowerCase()}::${q.prompt.trim().toLowerCase()}`;
+      if (existingPromptSet.has(key)) continue;
+      existingPromptSet.add(key);
+
+      let deck = workingDecks.find(
+        (d) => d.subject.toLowerCase() === q.subject.toLowerCase()
+      );
+      if (!deck) {
+        ensureSubjectRegistered(q.subject);
+        deck = {
+          id: generateId('deck'),
+          title: `${q.subject} · Quiz Mistakes`,
+          subject: q.subject,
+          chapter: q.topic || 'Quiz Review',
+          description: 'Auto-created from Quiz Studio mistakes.',
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+        workingDecks.unshift(deck);
+        createdDecks.push(deck);
+      }
+
+      createdCards.push({
+        id: `${generateId('card')}-${createdCards.length}`,
+        deckId: deck.id,
+        subject: q.subject,
+        chapter: q.topic || deck.chapter,
+        front: q.prompt,
+        back: q.expectedAnswer,
+        hint: q.explanation,
+        easeFactor: 2.5,
+        intervalDays: 0,
+        repetitions: 0,
+        lapses: 0,
+        nextReviewDate: todayDate,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      });
+    }
+
+    if (createdCards.length === 0) {
+      addToast('info', 'All missed questions from this quiz are already in Flashcards.');
+      return;
+    }
+
+    if (createdDecks.length > 0) {
+      setFlashcardDecks(workingDecks);
+      if (isGuestLocal()) {
+        if (storageEngineRef.current === 'indexeddb') {
+          void saveFlashcardDecksBulk(createdDecks);
+        } else {
+          writeFallbackJson(FALLBACK_DECKS_KEY, workingDecks);
+        }
+      }
+    }
+
+    const nextCards = [...createdCards, ...flashcards];
+    setFlashcards(nextCards);
+    persistCards(nextCards);
+    addToast(
+      'success',
+      `Saved ${createdCards.length} missed ${
+        createdCards.length === 1 ? 'question' : 'questions'
+      } to Flashcards due today.`
     );
   };
 
@@ -3940,6 +4304,32 @@ export function App() {
     });
   }, [idbReady, settings.remindersEnabled, flashcards, exams]);
 
+  const handleExportCalendarIcs = () => {
+    const count = downloadIcsFile({
+      blocks: plannerBlocks,
+      exams,
+      calendarName: 'StudySprint Schedule & Exams',
+    });
+    if (count > 0) {
+      addToast(
+        'success',
+        `Exported ${count} calendar event${count === 1 ? '' : 's'} (.ics) for Google, Apple & Outlook.`
+      );
+    } else {
+      addToast(
+        'info',
+        'Schedule at least one planner block or exam before exporting .ics.'
+      );
+    }
+  };
+
+  shortcutActionsRef.current = {
+    toggleTimer: handleToggleTimerRunning,
+    toggleLofi: () => void handleToggleLofiBeats(),
+    toggleZen: () => setZenFocusOpen((prev) => !prev),
+    openNewSession: () => handleOpenNewSession(),
+  };
+
   const alertCount = analytics.alerts.filter(
     (a) => a.type === 'inactivity' || a.type === 'goal'
   ).length;
@@ -3984,6 +4374,15 @@ export function App() {
       setActiveBoxDetailId(boxId);
     }
   };
+
+  if (!startupDone) {
+    return (
+      <StartupLoadingPage
+        isReady={(idbReady && minSplashDone) || splashSafetyReady}
+        onFinish={handleFinishStartup}
+      />
+    );
+  }
 
   if (!hasAcceptedTerms) {
     return (
@@ -4187,7 +4586,7 @@ export function App() {
 
         <main
           onClick={handleMainBoxClick}
-          className="mx-auto w-full max-w-6xl flex-1 px-3.5 py-5 sm:px-6 lg:px-8 lg:py-8"
+          className="mx-auto w-full max-w-6xl flex-1 px-3.5 pt-5 pb-20 sm:px-6 lg:px-8 lg:py-8"
         >
           <div key={activeSection} className="ss-view-enter">
           {activeSection === 'dashboard' && (
@@ -4205,6 +4604,7 @@ export function App() {
               subjectPreferences={settings.subjectPreferences}
               hasSampleData={hasSampleData}
               streakPulseActive={streakPulseActive}
+              goalRingPulseActive={goalRingPulseActive}
               celebratedMilestone={celebratedMilestone}
               celebratedStreakMilestone={celebratedStreakMilestone}
               onSelectCelebration={(milestone) =>
@@ -4234,10 +4634,24 @@ export function App() {
               onOpenZenFocus={() => setZenFocusOpen(true)}
               onSelectAmbientSound={handleSelectAmbientSound}
               onToggleAmbientSound={handleToggleAmbientSound}
+              lofiBeats={lofiBeats}
+              onToggleLofiPlay={() => void handleToggleLofiBeats()}
+              onSelectLofiTrack={(id, autoPlay) =>
+                void handleSelectLofiTrack(id, autoPlay)
+              }
+              onNextLofiTrack={handleNextLofiTrack}
+              onPrevLofiTrack={handlePrevLofiTrack}
+              onChangeLofiVolume={handleChangeLofiVolume}
+              onToggleLofiMute={handleToggleLofiMute}
+              onToggleLofiSyncWithTimer={handleToggleLofiSyncWithTimer}
               onAddTask={handleAddTask}
               onToggleTask={handleToggleTask}
               onDeleteTask={handleDeleteTask}
               onClearCompletedTasks={handleClearCompletedTasks}
+              onSaveQuickNote={(input) => {
+                handleCreateNote(input);
+                addToast('success', `Saved "${input.title}" to Notes.`);
+              }}
               onUpdateGoalHours={handleUpdateGoal}
               onUpdateCompletionTarget={handleUpdateCompletionTarget}
               onSetSubjectSessionGoal={handleSetSubjectSessionGoal}
@@ -4285,6 +4699,15 @@ export function App() {
               onSignInGoogle={() => void handleSignInGoogle()}
               onUploadGuestData={() => void handleUploadGuestData()}
               onForceSyncNow={() => void handleTwoWayCloudSync()}
+              onStartPriorityTimer={(subj, mins = 25) => {
+                handleStartTimerForBlock({
+                  subject: subj,
+                  durationMinutes: mins,
+                  blockId: `priority-${Date.now()}`,
+                  dateStr: getLocalDateString(),
+                  topic: 'Daily Priority Focus',
+                });
+              }}
               dashboardWidgets={settings.dashboardWidgets}
             />
           )}
@@ -4478,6 +4901,17 @@ export function App() {
                 });
                 setActiveSection('ai-assistant');
               }}
+              onScheduleNoteReview={(note) => {
+                const dow = new Date().getDay() as WeekdayNumber;
+                handleAddPlannerBlock({
+                  dayOfWeek: dow,
+                  startTime: '18:00',
+                  durationMinutes: 35,
+                  subject: note.subject,
+                  topic: `Note Review: ${note.title || note.chapter || 'Key Takeaways'}`,
+                  priority: note.important ? 'high' : 'medium',
+                });
+              }}
               onNavigate={setActiveSection}
               onNotify={addToast}
             />
@@ -4568,6 +5002,9 @@ export function App() {
                 );
               }}
               onConvertQuestionToFlashcard={handleConvertQuestionToFlashcard}
+              onConvertMissedQuestionsToFlashcards={
+                handleConvertMissedQuestionsToFlashcards
+              }
               isOnline={effectiveIsOnline}
               onStartMockExam={(subject) => {
                 const matchedExam = subject
@@ -4610,6 +5047,9 @@ export function App() {
               sessions={sessions}
               selectedSubjects={existingSubjects}
               subjectPreferences={settings.subjectPreferences}
+              selectedSubjectFilters={multiSubjectFilters}
+              onToggleSubjectFilter={handleToggleMultiSubjectFilter}
+              onClearSubjectFilters={handleClearMultiSubjectFilters}
               onAddSession={handleAddSession}
               onEditSession={handleOpenEditSession}
               onRequestDeleteSession={setSessionToDelete}
@@ -4627,6 +5067,13 @@ export function App() {
               quizAttempts={quizAttempts}
               exams={exams}
               chapters={chapters}
+              availableSubjects={existingSubjects}
+              selectedSubjectFilters={multiSubjectFilters}
+              onToggleSubjectFilter={handleToggleMultiSubjectFilter}
+              onClearSubjectFilters={handleClearMultiSubjectFilters}
+              weeklyGoalHours={settings.weeklyGoalHours}
+              weeklyGoalCompletionTarget={settings.weeklyGoalCompletionTarget}
+              subjectSessionGoals={settings.subjectSessionGoals}
               isDark={isDark}
               subjectPreferences={settings.subjectPreferences}
               dailyStreakGoalMinutes={settings.dailyStreakGoalMinutes}
@@ -4688,6 +5135,7 @@ export function App() {
               weeklyGoalCompletionTarget={settings.weeklyGoalCompletionTarget}
               subjectSessionGoals={settings.subjectSessionGoals}
               subjectPreferences={settings.subjectPreferences}
+              goalRingPulseActive={goalRingPulseActive}
               onUpdateGoal={handleUpdateGoal}
               onUpdateCompletionTarget={handleUpdateCompletionTarget}
               onSetSubjectSessionGoal={handleSetSubjectSessionGoal}
@@ -4712,6 +5160,16 @@ export function App() {
               subjectPomodoroPresets={settings.subjectPomodoroPresets}
               onSaveSubjectPomodoroPreset={handleSaveSubjectPomodoroPreset}
               onOpenZenFocus={() => setZenFocusOpen(true)}
+              lofiBeats={lofiBeats}
+              onToggleLofiPlay={() => void handleToggleLofiBeats()}
+              onSelectLofiTrack={(id, autoPlay) =>
+                void handleSelectLofiTrack(id, autoPlay)
+              }
+              onNextLofiTrack={handleNextLofiTrack}
+              onPrevLofiTrack={handlePrevLofiTrack}
+              onChangeLofiVolume={handleChangeLofiVolume}
+              onToggleLofiMute={handleToggleLofiMute}
+              onToggleLofiSyncWithTimer={handleToggleLofiSyncWithTimer}
             />
           )}
 
@@ -4837,6 +5295,8 @@ export function App() {
         presetSubject={presetSubject}
         presetMinutes={presetMinutes}
         presetTopic={presetTopic}
+        presetConfidence={presetConfidence}
+        presetReflectionNote={presetReflectionNote}
         existingSubjects={existingSubjects}
         onClose={() => {
           setSessionModalOpen(false);
@@ -4845,6 +5305,8 @@ export function App() {
           setPresetSubject(undefined);
           setPresetMinutes(undefined);
           setPresetTopic(undefined);
+          setPresetConfidence(undefined);
+          setPresetReflectionNote(undefined);
           setPendingLinkedBlock(null);
         }}
         onSubmit={handleSaveSessionFromModal}
@@ -4887,21 +5349,42 @@ export function App() {
         onRemoveSubjectSessionGoal={handleRemoveSubjectSessionGoal}
       />
 
-      {/* Focus Timer Completion Confirmation (prevents auto-duplicates) */}
-      <ConfirmDialog
-        open={Boolean(pendingFocusLog)}
-        title="Record Focus Session?"
-        description={
-          pendingFocusLog
-            ? `You completed ${pendingFocusLog.minutes} ${
-                pendingFocusLog.minutes === 1 ? 'minute' : 'minutes'
-              } focusing on ${pendingFocusLog.subject}. Would you like to open the study log form to rate your confidence and save this session?`
-            : ''
-        }
-        confirmLabel="Open Session Form"
-        cancelLabel="Dismiss"
-        variant="primary"
-        onConfirm={() => {
+      {/* Post-Pomodoro Session Completion Dialog with Quick-Reflection Note */}
+      <FocusCompletionModal
+        pendingFocusLog={pendingFocusLog}
+        onSaveDirect={({ confidence, reflectionNote }) => {
+          if (pendingFocusLog) {
+            const targetDate = pendingFocusLog.dateStr || getLocalDateString();
+            const linked = pendingFocusLog.blockId
+              ? {
+                  blockId: pendingFocusLog.blockId,
+                  dateStr: targetDate,
+                  topic: pendingFocusLog.topic,
+                }
+              : undefined;
+            handleQuickLogPomodoroSession(
+              {
+                date: targetDate,
+                subject: pendingFocusLog.subject,
+                topic: pendingFocusLog.topic || 'Pomodoro focus session',
+                minutes: pendingFocusLog.minutes,
+                confidence,
+                reflectionNote: reflectionNote || undefined,
+                source: 'timer',
+                ...(linked
+                  ? { sourceRefId: `${linked.blockId}::${linked.dateStr}` }
+                  : {}),
+                loggedAtHour: new Date().getHours(),
+              },
+              linked
+            );
+          }
+          setPendingFocusLog(null);
+          if (!focusTimer.isRunning) {
+            handleResetTimer();
+          }
+        }}
+        onOpenFullForm={({ confidence, reflectionNote }) => {
           if (pendingFocusLog) {
             const targetDate = pendingFocusLog.dateStr || getLocalDateString();
             handleOpenNewSession(
@@ -4915,7 +5398,11 @@ export function App() {
                     dateStr: targetDate,
                     topic: pendingFocusLog.topic,
                   }
-                : undefined
+                : undefined,
+              {
+                confidence,
+                reflectionNote: reflectionNote || undefined,
+              }
             );
           }
           setPendingFocusLog(null);
@@ -4923,7 +5410,7 @@ export function App() {
             handleResetTimer();
           }
         }}
-        onCancel={() => {
+        onDismiss={() => {
           setPendingFocusLog(null);
           if (!focusTimer.isRunning && focusTimer.secondsLeft === 0) {
             handleResetTimer();
@@ -4937,8 +5424,12 @@ export function App() {
         onClose={() => setCommandPaletteOpen(false)}
         onNavigate={setActiveSection}
         onOpenNewSession={() => handleOpenNewSession()}
+        onToggleTimerRunning={handleToggleTimerRunning}
+        onToggleLofiPlay={() => void handleToggleLofiBeats()}
+        onOpenZenFocus={() => setZenFocusOpen((prev) => !prev)}
         onStartMockExam={() => setMockExamState({ open: true })}
         onExportWeeklyPdf={handleExportWeeklyReportCardPdf}
+        onExportCalendarIcs={handleExportCalendarIcs}
         onToggleTheme={handleToggleTheme}
         onSelectNote={(noteId) => {
           setPendingNoteSelectId(noteId);
@@ -5017,10 +5508,42 @@ export function App() {
         onChangeAmbientVolume={handleChangeAmbientVolume}
         onSetChannelVolume={handleSetChannelVolume}
         onApplyMixPreset={handleApplyMixPreset}
+        lofiBeats={lofiBeats}
+        onToggleLofiPlay={() => void handleToggleLofiBeats()}
+        onSelectLofiTrack={(id, autoPlay) =>
+          void handleSelectLofiTrack(id, autoPlay)
+        }
+        onNextLofiTrack={handleNextLofiTrack}
+        onPrevLofiTrack={handlePrevLofiTrack}
+        onChangeLofiVolume={handleChangeLofiVolume}
+        onToggleLofiMute={handleToggleLofiMute}
+        onToggleLofiSyncWithTimer={handleToggleLofiSyncWithTimer}
         onLogFocusSession={(input) => {
           handleAddSession(input);
           setZenFocusOpen(false);
         }}
+      />
+
+      {/* Persistent Mini Focus Timer & Lo-Fi Beats Dock across study tabs */}
+      <PersistentFocusDock
+        visible={
+          hasAcceptedTerms &&
+          startupDone &&
+          !zenFocusOpen &&
+          activeSection !== 'dashboard' &&
+          activeSection !== 'goals' &&
+          activeSection !== 'terms'
+        }
+        focusTimer={focusTimer}
+        lofiBeats={lofiBeats}
+        ambientSound={ambientSound}
+        onToggleTimerRunning={handleToggleTimerRunning}
+        onResetTimer={handleResetTimer}
+        onToggleLofiPlay={() => void handleToggleLofiBeats()}
+        onNextLofiTrack={handleNextLofiTrack}
+        onToggleAmbientSound={() => handleToggleAmbientSound()}
+        onOpenZenFocus={() => setZenFocusOpen(true)}
+        onOpenTimerPage={() => setActiveSection('goals')}
       />
 
       {/* Mobile Floating Quick Actions (Home Arrow + Zen Focus + Log Session) */}

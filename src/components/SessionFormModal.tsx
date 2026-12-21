@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import { X } from 'lucide-react';
-import { StudySession, StudySessionInput } from '../types/study';
+import { ConfidenceLevel, StudySession, StudySessionInput } from '../types/study';
 import { SessionForm } from './SessionForm';
 
 interface SessionFormModalProps {
@@ -10,6 +10,8 @@ interface SessionFormModalProps {
   presetSubject?: string;
   presetMinutes?: number;
   presetTopic?: string;
+  presetConfidence?: ConfidenceLevel;
+  presetReflectionNote?: string;
   existingSubjects: string[];
   onClose: () => void;
   onSubmit: (data: StudySessionInput) => void;
@@ -23,6 +25,8 @@ export const SessionFormModal: React.FC<SessionFormModalProps> = ({
   presetSubject,
   presetMinutes,
   presetTopic,
+  presetConfidence,
+  presetReflectionNote,
   existingSubjects,
   onClose,
   onSubmit,
@@ -77,6 +81,8 @@ export const SessionFormModal: React.FC<SessionFormModalProps> = ({
           presetSubject={presetSubject}
           presetMinutes={presetMinutes}
           presetTopic={presetTopic}
+          presetConfidence={presetConfidence}
+          presetReflectionNote={presetReflectionNote}
           existingSubjects={existingSubjects}
           onSubmit={onSubmit}
           onCancel={onClose}

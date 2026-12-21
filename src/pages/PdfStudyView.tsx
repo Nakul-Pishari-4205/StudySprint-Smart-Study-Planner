@@ -387,7 +387,7 @@ export const PdfStudyView: React.FC<PdfStudyViewProps> = ({
     if (addedCount > 0) {
       onNotify(
         'success',
-        `Saved ${addedCount} ${addedCount === 1 ? 'document' : 'documents'} to your PDF Study Hub.`
+        `Saved ${addedCount} ${addedCount === 1 ? 'document' : 'documents'} to your Document Study Hub.`
       );
     }
   };
@@ -396,7 +396,7 @@ export const PdfStudyView: React.FC<PdfStudyViewProps> = ({
     const existing = docs.find((d) => d.blobId === blobMeta.id);
     if (existing) {
       setSelectedDocId(existing.id);
-      onNotify('info', `"${blobMeta.fileName}" is already in your PDF Study Hub.`);
+      onNotify('info', `"${blobMeta.fileName}" is already in your Document Study Hub.`);
       return;
     }
 
@@ -438,7 +438,7 @@ export const PdfStudyView: React.FC<PdfStudyViewProps> = ({
     } catch {
       // Ignore cleanup errors
     }
-    onNotify('info', `Removed "${doc.name}" from PDF Study Hub.`);
+    onNotify('info', `Removed "${doc.name}" from Document Study Hub.`);
   };
 
   const buildAnalyzePayload = async (
@@ -694,7 +694,7 @@ export const PdfStudyView: React.FC<PdfStudyViewProps> = ({
       title: `Study Notes: ${doc.name.replace(/\.[^.]+$/, '')}`,
       subject: doc.subject,
       chapter: doc.name.replace(/\.[^.]+$/, ''),
-      content: `### Document Overview: ${doc.name}\n\n${doc.summary}${qaSection}\n\n---\n*Saved from StudySprint PDF Study Hub on ${doc.uploadedAt}*`,
+      content: `### Document Overview: ${doc.name}\n\n${doc.summary}${qaSection}\n\n---\n*Saved from StudySprint Document Study Hub on ${doc.uploadedAt}*`,
       important: true,
       folder: 'PDF Materials',
     });

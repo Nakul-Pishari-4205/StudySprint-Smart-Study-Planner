@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Award,
   BarChart3,
@@ -7,6 +7,8 @@ import {
   Brain,
   CalendarRange,
   CheckSquare,
+  ChevronDown,
+  ChevronRight,
   FileSearch,
   FileText,
   Globe,
@@ -19,11 +21,9 @@ import {
   LogIn,
   LogOut,
   Menu,
-  Moon,
   Plus,
   Settings,
   Sparkles,
-  Sun,
   Target,
   Timer,
   UserCircle2,
@@ -35,6 +35,7 @@ import type { CloudSyncStatus } from '../services/cloudSync';
 import type { SmartNotificationItem } from '../utils/reminders';
 import { NotificationCenter } from './NotificationCenter';
 import { PWAInstallButton } from './PWAInstallButton';
+import { ThemeToggleButton } from './ThemeToggleButton';
 
 interface NavigationProps {
   activeSection: NavSection;
@@ -58,40 +59,50 @@ interface NavigationProps {
   onForceSyncNow?: () => void;
 }
 
-const NAV_GROUPS: Array<{
+interface NavGroupConfig {
+  id: 'core' | 'learn' | 'tools';
   title: string;
+  collapsible?: boolean;
   items: Array<{
     id: NavSection;
     label: string;
     icon: React.ComponentType<{ className?: string }>;
   }>;
-}> = [
+}
+
+const NAV_GROUPS: NavGroupConfig[] = [
   {
-    title: 'Plan & Track',
+    id: 'core',
+    title: 'Core Daily Loop',
+    collapsible: false,
     items: [
       { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
       { id: 'planner', label: 'Study Planner', icon: CalendarRange },
-      { id: 'exam-prep', label: 'Exam Prep Hub', icon: GraduationCap },
       { id: 'tasks', label: 'Tasks', icon: CheckSquare },
       { id: 'sessions', label: 'Study Sessions', icon: History },
-      { id: 'goals', label: 'Goals & Timer', icon: Target },
+      { id: 'analytics', label: 'Analytics', icon: BarChart3 },
     ],
   },
   {
+    id: 'learn',
     title: 'Learn & Practice',
+    collapsible: true,
     items: [
       { id: 'subjects', label: 'My Subjects', icon: BookMarked },
       { id: 'notes', label: 'Notes Library', icon: FileText },
-      { id: 'pdf-study', label: 'PDF Study Hub', icon: FileSearch },
+      { id: 'pdf-study', label: 'Document Hub', icon: FileSearch },
       { id: 'flashcards', label: 'Flashcards', icon: Layers },
       { id: 'quiz', label: 'Quiz Studio', icon: Brain },
       { id: 'ai-assistant', label: 'AI Assistant', icon: Sparkles },
     ],
   },
   {
-    title: 'Insights & Tools',
+    id: 'tools',
+    title: 'Exams, Goals & Tools',
+    collapsible: true,
     items: [
-      { id: 'analytics', label: 'Analytics', icon: BarChart3 },
+      { id: 'exam-prep', label: 'Exam Prep Hub', icon: GraduationCap },
+      { id: 'goals', label: 'Goals & Timer', icon: Target },
       { id: 'readiness', label: 'Readiness & XP', icon: Award },
       { id: 'insights', label: 'Smart Insights', icon: Lightbulb },
       { id: 'resources', label: 'Online Resources', icon: Globe },
@@ -99,6 +110,8 @@ const NAV_GROUPS: Array<{
     ],
   },
 ];
+
+const NAV_GROUPS_STORAGE_KEY = 'studysprint_nav_collapsed_v1';
 
 export const BrandLogo: React.FC = () => (
   <div className="flex items-center gap-2.5">
@@ -135,6 +148,57 @@ export const Navigation: React.FC<NavigationProps> = ({
   onForceSyncNow,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>(() => {
+    try {
+      const raw = window.localStorage.getItem(NAV_GROUPS_STORAGE_KEY);
+      if (raw) {
+        return JSON.parse(raw) as Record<string, boolean>;
+      }
+    } catch {
+      // Ignore storage read failure
+    }
+    return { learn: false, tools: true };
+  });
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        NAV_GROUPS_STORAGE_KEY,
+        JSON.stringify(collapsedGroups)
+      );
+    } catch {
+      // Ignore storage write failure
+    }
+  }, [collapsedGroups]);
+
+  // Automatically reveal the group holding the active route
+  useEffect(() => {
+    const activeGroup = NAV_GROUPS.find((g) =>
+      g.items.some((item) => item.id === activeSection)
+    );
+    if (activeGroup && activeGroup.collapsible && collapsedGroups[activeGroup.id]) {
+      setCollapsedGroups((prev) => ({ ...prev, [activeGroup.id]: false }));
+    }
+  }, [activeSection, collapsedGroups]);
+
+  const toggleGroup = (id: string) => {
+    setCollapsedGroups((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const allExpanded = !collapsedGroups.learn && !collapsedGroups.tools;
+  const handleToggleAllGroups = () => {
+    if (allExpanded) {
+      const activeGroupId = NAV_GROUPS.find((g) =>
+        g.items.some((i) => i.id === activeSection)
+      )?.id;
+      setCollapsedGroups({
+        learn: activeGroupId !== 'learn',
+        tools: activeGroupId !== 'tools',
+      });
+    } else {
+      setCollapsedGroups({ learn: false, tools: false });
+    }
+  };
 
   const handleSelect = (section: NavSection) => {
     onNavigate(section);
@@ -148,14 +212,25 @@ export const Navigation: React.FC<NavigationProps> = ({
   const showTimerStatus =
     focusTimer.isRunning || focusTimer.secondsLeft < focusTimer.totalSeconds;
 
+  const renderGroupBadgeCount = (groupId: NavGroupConfig['id']) => {
+    if (groupId === 'learn') {
+      const total = dueFlashcardsCount + weakTopicCount;
+      return total > 0 ? total : null;
+    }
+    if (groupId === 'tools') {
+      return alertCount > 0 ? alertCount : null;
+    }
+    return null;
+  };
+
   return (
     <>
       {/* Desktop Sidebar */}
       <aside
         aria-label="Primary Navigation"
-        className="hidden lg:flex lg:w-[276px] lg:shrink-0 lg:flex-col lg:border-r lg:border-zinc-200 lg:bg-white dark:lg:border-zinc-800/90 dark:lg:bg-[#101014]"
+        className="hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-[276px] lg:shrink-0 lg:self-start lg:flex-col lg:overflow-hidden lg:border-r lg:border-zinc-200 lg:bg-white dark:lg:border-zinc-800/90 dark:lg:bg-[#101014]"
       >
-        <div className="flex h-16 items-center justify-between border-b border-zinc-200 px-5 dark:border-zinc-800/80">
+        <div className="flex h-16 shrink-0 items-center justify-between border-b border-zinc-200 px-5 dark:border-zinc-800/80">
           <button
             type="button"
             onClick={() => handleSelect('dashboard')}
@@ -164,22 +239,10 @@ export const Navigation: React.FC<NavigationProps> = ({
             <BrandLogo />
           </button>
 
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            aria-label={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-            title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-            className="flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-zinc-50 text-zinc-700 transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
-          >
-            {isDark ? (
-              <Sun className="h-4 w-4 text-orange-400" />
-            ) : (
-              <Moon className="h-4 w-4 text-zinc-700" />
-            )}
-          </button>
+          <ThemeToggleButton isDark={isDark} onToggle={onToggleTheme} />
         </div>
 
-        <div className="p-3.5 space-y-2.5">
+        <div className="shrink-0 space-y-2.5 p-3.5">
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
@@ -217,7 +280,7 @@ export const Navigation: React.FC<NavigationProps> = ({
                       : 'Long Break'}
                 </span>
               </span>
-              <span className="font-mono-tabular font-semibold shrink-0 ml-2">
+              <span className="ml-2 shrink-0 font-mono-tabular font-semibold">
                 {formattedClock}
               </span>
             </button>
@@ -225,73 +288,111 @@ export const Navigation: React.FC<NavigationProps> = ({
         </div>
 
         <nav
-          className="flex-1 space-y-4 overflow-y-auto px-3 py-2"
+          className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-1"
           aria-label="Sections"
         >
-          {NAV_GROUPS.map((group) => (
-            <div key={group.title} className="space-y-1">
-              <p className="px-3 pb-0.5 text-[11px] font-semibold tracking-wide text-zinc-500 dark:text-zinc-500">
-                {group.title}
-              </p>
-              {group.items.map((item) => {
-                const Icon = item.icon;
-                const isActive = activeSection === item.id;
-                return (
+          {NAV_GROUPS.map((group) => {
+            const isCollapsed = Boolean(group.collapsible && collapsedGroups[group.id]);
+            const groupCount = renderGroupBadgeCount(group.id);
+            return (
+              <div key={group.id} className="space-y-1">
+                {group.collapsible ? (
                   <button
-                    key={item.id}
                     type="button"
-                    onClick={() => handleSelect(item.id)}
-                    aria-current={isActive ? 'page' : undefined}
-                    className={`flex min-h-[40px] w-full items-center justify-between rounded-lg px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap ${
-                      isActive
-                        ? 'bg-orange-50 text-orange-700 dark:bg-zinc-800/90 dark:text-zinc-50'
-                        : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100'
-                    }`}
+                    onClick={() => toggleGroup(group.id)}
+                    aria-expanded={!isCollapsed}
+                    className="flex w-full items-center justify-between rounded-md px-3 py-1 text-[11px] font-semibold tracking-wide text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-200"
                   >
-                    <span className="flex items-center gap-3">
-                      <Icon
-                        className={`h-4 w-4 shrink-0 ${
-                          isActive
-                            ? 'text-orange-600 dark:text-orange-400'
-                            : 'text-zinc-500'
-                        }`}
-                      />
-                      <span>{item.label}</span>
+                    <span className="flex items-center gap-1.5">
+                      {isCollapsed ? (
+                        <ChevronRight className="h-3 w-3 shrink-0" />
+                      ) : (
+                        <ChevronDown className="h-3 w-3 shrink-0" />
+                      )}
+                      <span>{group.title}</span>
                     </span>
-                    {item.id === 'tasks' && urgentTaskCount > 0 && (
-                      <span className="font-mono-tabular text-xs font-medium text-red-600 dark:text-red-400">
-                        {urgentTaskCount}
-                      </span>
-                    )}
-                    {item.id === 'flashcards' && dueFlashcardsCount > 0 && (
-                      <span className="font-mono-tabular text-xs font-medium text-orange-600 dark:text-orange-400">
-                        {dueFlashcardsCount}
-                      </span>
-                    )}
-                    {item.id === 'quiz' && weakTopicCount > 0 && (
-                      <span className="font-mono-tabular text-xs font-medium text-amber-600 dark:text-amber-400">
-                        {weakTopicCount}
-                      </span>
-                    )}
-                    {item.id === 'insights' && alertCount > 0 && (
-                      <span className="font-mono-tabular text-xs font-medium text-orange-600 dark:text-orange-400">
-                        {alertCount}
+                    {groupCount !== null && isCollapsed && (
+                      <span className="font-mono-tabular text-[11px] text-orange-600 dark:text-orange-400">
+                        {groupCount}
                       </span>
                     )}
                   </button>
-                );
-              })}
-            </div>
-          ))}
+                ) : (
+                  <div className="flex items-center justify-between px-3 pb-0.5">
+                    <p className="text-[11px] font-semibold tracking-wide text-zinc-500 dark:text-zinc-500">
+                      {group.title}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleToggleAllGroups}
+                      className="text-[11px] font-medium text-zinc-500 underline-offset-2 hover:text-zinc-900 hover:underline dark:text-zinc-400 dark:hover:text-zinc-200"
+                    >
+                      {allExpanded ? 'Compact' : 'Show all'}
+                    </button>
+                  </div>
+                )}
+
+                {!isCollapsed &&
+                  group.items.map((item) => {
+                    const Icon = item.icon;
+                    const isActive = activeSection === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => handleSelect(item.id)}
+                        aria-current={isActive ? 'page' : undefined}
+                        className={`flex min-h-[38px] w-full items-center justify-between rounded-lg px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 whitespace-nowrap ${
+                          isActive
+                            ? 'bg-orange-50 text-orange-700 dark:bg-zinc-800/90 dark:text-zinc-50'
+                            : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100'
+                        }`}
+                      >
+                        <span className="flex items-center gap-3">
+                          <Icon
+                            className={`h-4 w-4 shrink-0 ${
+                              isActive
+                                ? 'text-orange-600 dark:text-orange-400'
+                                : 'text-zinc-500'
+                            }`}
+                          />
+                          <span>{item.label}</span>
+                        </span>
+                        {item.id === 'tasks' && urgentTaskCount > 0 && (
+                          <span className="font-mono-tabular text-xs font-medium text-red-600 dark:text-red-400">
+                            {urgentTaskCount}
+                          </span>
+                        )}
+                        {item.id === 'flashcards' && dueFlashcardsCount > 0 && (
+                          <span className="font-mono-tabular text-xs font-medium text-orange-600 dark:text-orange-400">
+                            {dueFlashcardsCount}
+                          </span>
+                        )}
+                        {item.id === 'quiz' && weakTopicCount > 0 && (
+                          <span className="font-mono-tabular text-xs font-medium text-amber-600 dark:text-amber-400">
+                            {weakTopicCount}
+                          </span>
+                        )}
+                        {item.id === 'insights' && alertCount > 0 && (
+                          <span className="font-mono-tabular text-xs font-medium text-orange-600 dark:text-orange-400">
+                            {alertCount}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+              </div>
+            );
+          })}
         </nav>
 
-        <div className="space-y-2.5 border-t border-zinc-200 px-4 py-3.5 dark:border-zinc-800/80">
+        <div className="shrink-0 space-y-2.5 border-t border-zinc-200 px-4 py-3.5 dark:border-zinc-800/80">
           {authUser ? (
             <div className="flex items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-2 dark:border-zinc-800 dark:bg-[#141418]">
               <button
                 type="button"
                 onClick={() => handleSelect('settings')}
-                className="flex min-w-0 flex-1 items-center gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded"
+                className="flex min-w-0 flex-1 items-center gap-2 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
               >
                 {authUser.photoURL ? (
                   <img
@@ -340,7 +441,7 @@ export const Navigation: React.FC<NavigationProps> = ({
                 className="flex min-h-[38px] w-full items-center justify-center gap-2 rounded-lg border border-indigo-500/35 bg-indigo-500/10 px-3 py-1.5 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-500/20 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:border-indigo-500/40 dark:bg-indigo-500/15 dark:text-indigo-300 dark:hover:bg-indigo-500/25"
               >
                 {authBusy ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
                 ) : (
                   <LogIn className="h-3.5 w-3.5 shrink-0" />
                 )}
@@ -357,7 +458,7 @@ export const Navigation: React.FC<NavigationProps> = ({
             <button
               type="button"
               onClick={() => handleSelect('terms')}
-              className={`font-medium underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded ${
+              className={`rounded font-medium underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
                 activeSection === 'terms'
                   ? 'text-indigo-600 dark:text-indigo-400'
                   : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
@@ -370,7 +471,7 @@ export const Navigation: React.FC<NavigationProps> = ({
       </aside>
 
       {/* Mobile Top Header Bar */}
-      <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-1.5 border-b border-zinc-200 bg-white/95 px-2.5 backdrop-blur-sm dark:border-zinc-800/90 dark:bg-[#101014]/95 sm:gap-2 sm:px-4 lg:hidden">
+      <header className="sticky top-0 z-30 flex h-12 items-center justify-between gap-1.5 border-b border-zinc-200 bg-white/95 px-2.5 backdrop-blur-sm dark:border-zinc-800/90 dark:bg-[#101014]/95 sm:h-14 sm:gap-2 sm:px-4 lg:hidden">
         <div className="flex min-w-0 items-center gap-1.5 sm:gap-2.5">
           <button
             type="button"
@@ -443,19 +544,11 @@ export const Navigation: React.FC<NavigationProps> = ({
             compact
           />
 
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            aria-label={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-            title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-            className="flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-zinc-50 text-zinc-700 transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 sm:h-10 sm:w-10"
-          >
-            {isDark ? (
-              <Sun className="h-4 w-4 text-orange-400" />
-            ) : (
-              <Moon className="h-4 w-4 text-zinc-700" />
-            )}
-          </button>
+          <ThemeToggleButton
+            isDark={isDark}
+            onToggle={onToggleTheme}
+            className="sm:h-10 sm:w-10"
+          />
 
           <button
             type="button"
@@ -480,6 +573,49 @@ export const Navigation: React.FC<NavigationProps> = ({
           </button>
         </div>
       </header>
+
+      {/* Mobile Bottom Quick-Jump Bar */}
+      <nav
+        aria-label="Mobile quick tabs"
+        className="fixed inset-x-0 bottom-0 z-30 flex h-12 items-center justify-around border-t border-zinc-200 bg-white/95 px-1 backdrop-blur-sm dark:border-zinc-800/90 dark:bg-[#101014]/95 lg:hidden"
+      >
+        {(
+          [
+            { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
+            { id: 'planner', label: 'Planner', icon: CalendarRange },
+            { id: 'flashcards', label: 'Cards', icon: Layers },
+            { id: 'analytics', label: 'Analytics', icon: BarChart3 },
+          ] as const
+        ).map((tab) => {
+          const Icon = tab.icon;
+          const active = activeSection === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => handleSelect(tab.id)}
+              aria-current={active ? 'page' : undefined}
+              className={`flex min-h-[40px] flex-1 flex-col items-center justify-center gap-0.5 rounded-md text-[10px] font-semibold transition-colors ${
+                active
+                  ? 'text-orange-600 dark:text-orange-400'
+                  : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+              }`}
+            >
+              <Icon className="h-4 w-4 shrink-0" />
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          onClick={() => setMobileMenuOpen(true)}
+          aria-expanded={mobileMenuOpen}
+          className="flex min-h-[40px] flex-1 flex-col items-center justify-center gap-0.5 rounded-md text-[10px] font-semibold text-zinc-500 transition-colors hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
+        >
+          <Menu className="h-4 w-4 shrink-0" />
+          <span>All Tools</span>
+        </button>
+      </nav>
 
       {/* Mobile Slide-Over Drawer */}
       {mobileMenuOpen && (
@@ -637,7 +773,7 @@ export const Navigation: React.FC<NavigationProps> = ({
                     className="flex min-h-[38px] w-full items-center justify-center gap-2 rounded-lg border border-indigo-500/35 bg-indigo-500/10 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-500/20 disabled:opacity-60 dark:text-indigo-300"
                   >
                     {authBusy ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                      <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
                     ) : (
                       <LogIn className="h-3.5 w-3.5 shrink-0" />
                     )}
@@ -666,3 +802,4 @@ export const Navigation: React.FC<NavigationProps> = ({
     </>
   );
 };
+

@@ -17,11 +17,15 @@ import { CONFIDENCE_LABELS } from '../utils/analytics';
 import { formatMinutesAsDuration, formatReadableDate } from '../utils/dateUtils';
 import { SessionForm } from '../components/SessionForm';
 import { SubjectBadge } from '../components/SubjectBadge';
+import { MultiSubjectFilterBar } from '../components/MultiSubjectFilterBar';
 
 interface StudySessionsViewProps {
   sessions: StudySession[];
   selectedSubjects: string[];
   subjectPreferences: SubjectPreferencesMap;
+  selectedSubjectFilters?: string[];
+  onToggleSubjectFilter?: (subject: string) => void;
+  onClearSubjectFilters?: () => void;
   onAddSession: (data: StudySessionInput) => void;
   onEditSession: (session: StudySession) => void;
   onRequestDeleteSession: (session: StudySession) => void;
@@ -33,6 +37,9 @@ export const StudySessionsView: React.FC<StudySessionsViewProps> = ({
   sessions,
   selectedSubjects,
   subjectPreferences,
+  selectedSubjectFilters,
+  onToggleSubjectFilter,
+  onClearSubjectFilters,
   onAddSession,
   onEditSession,
   onRequestDeleteSession,
@@ -40,7 +47,7 @@ export const StudySessionsView: React.FC<StudySessionsViewProps> = ({
   onOpenSubjectManager,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
-  const [subjectFilter, setSubjectFilter] = useState('ALL');
+  const [localSubjectFilters, setLocalSubjectFilters] = useState<string[]>([]);
   const [tagFilter, setTagFilter] = useState('ALL');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
@@ -59,6 +66,71 @@ export const StudySessionsView: React.FC<StudySessionsViewProps> = ({
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [sessions]);
 
+  const subjectCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const s of sessions) {
+      counts[s.subject] = (counts[s.subject] ?? 0) + 1;
+    }
+    return counts;
+  }, [sessions]);
+
+  const rawSubjectFilters = selectedSubjectFilters ?? localSubjectFilters;
+
+  const activeSubjectFilters = useMemo(() => {
+    if (filterSubjects.length === 0) return [];
+    const allowedMap = new Map(
+      filterSubjects.map((s) => [s.trim().toLowerCase(), s])
+    );
+    return rawSubjectFilters
+      .map((s) => allowedMap.get(s.trim().toLowerCase()))
+      .filter((s): s is string => Boolean(s));
+  }, [rawSubjectFilters, filterSubjects]);
+
+  const activeSubjectSet = useMemo(
+    () => new Set(activeSubjectFilters.map((s) => s.trim().toLowerCase())),
+    [activeSubjectFilters]
+  );
+
+  const isSubjectSelected = (subject: string) =>
+    activeSubjectSet.has(subject.trim().toLowerCase());
+
+  const toggleSubjectFilter = (subject: string) => {
+    if (onToggleSubjectFilter) {
+      onToggleSubjectFilter(subject);
+      return;
+    }
+    const targetLower = subject.trim().toLowerCase();
+    setLocalSubjectFilters((prev) => {
+      const exists = prev.some((s) => s.trim().toLowerCase() === targetLower);
+      if (exists) {
+        return prev.filter((s) => s.trim().toLowerCase() !== targetLower);
+      }
+      return [...prev, subject];
+    });
+  };
+
+  const clearSubjectFilters = () => {
+    if (onClearSubjectFilters) {
+      onClearSubjectFilters();
+      return;
+    }
+    setLocalSubjectFilters([]);
+  };
+
+  const handleSelectSingleDropdown = (value: string) => {
+    if (value === '__MULTI__') return;
+    if (value === 'ALL') {
+      clearSubjectFilters();
+      return;
+    }
+    if (selectedSubjectFilters && onClearSubjectFilters && onToggleSubjectFilter) {
+      onClearSubjectFilters();
+      onToggleSubjectFilter(value);
+      return;
+    }
+    setLocalSubjectFilters([value]);
+  };
+
   const filterTags = useMemo(() => {
     const set = new Set<string>();
     for (const s of sessions) {
@@ -71,10 +143,11 @@ export const StudySessionsView: React.FC<StudySessionsViewProps> = ({
   }, [sessions]);
 
   useEffect(() => {
-    if (subjectFilter !== 'ALL' && !filterSubjects.includes(subjectFilter)) {
-      setSubjectFilter('ALL');
-    }
-  }, [subjectFilter, filterSubjects]);
+    if (selectedSubjectFilters !== undefined) return;
+    setLocalSubjectFilters((prev) =>
+      prev.filter((subj) => filterSubjects.includes(subj))
+    );
+  }, [selectedSubjectFilters, filterSubjects]);
 
   const parsedMinMinutes =
     minMinutes.trim() !== '' && Number.isFinite(Number(minMinutes))
@@ -96,7 +169,7 @@ export const StudySessionsView: React.FC<StudySessionsViewProps> = ({
 
   const hasActiveFilters =
     searchQuery.trim() !== '' ||
-    subjectFilter !== 'ALL' ||
+    activeSubjectFilters.length > 0 ||
     tagFilter !== 'ALL' ||
     startDate !== '' ||
     endDate !== '' ||
@@ -117,7 +190,10 @@ export const StudySessionsView: React.FC<StudySessionsViewProps> = ({
   const filteredSessions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return sessions.filter((session) => {
-      if (subjectFilter !== 'ALL' && session.subject !== subjectFilter) {
+      if (
+        activeSubjectSet.size > 0 &&
+        !activeSubjectSet.has(session.subject.trim().toLowerCase())
+      ) {
         return false;
       }
       if (
@@ -160,7 +236,7 @@ export const StudySessionsView: React.FC<StudySessionsViewProps> = ({
   }, [
     sessions,
     searchQuery,
-    subjectFilter,
+    activeSubjectSet,
     tagFilter,
     startDate,
     endDate,
@@ -171,7 +247,7 @@ export const StudySessionsView: React.FC<StudySessionsViewProps> = ({
 
   const clearFilters = () => {
     setSearchQuery('');
-    setSubjectFilter('ALL');
+    clearSubjectFilters();
     setTagFilter('ALL');
     setStartDate('');
     setEndDate('');
@@ -270,6 +346,22 @@ export const StudySessionsView: React.FC<StudySessionsViewProps> = ({
           )}
         </div>
 
+        {filterSubjects.length > 0 && (
+          <div className="mb-3.5 border-b border-zinc-200 pb-3.5 dark:border-zinc-800/70">
+            <MultiSubjectFilterBar
+              subjects={filterSubjects}
+              selectedSubjects={activeSubjectFilters}
+              subjectPreferences={subjectPreferences}
+              onToggleSubject={toggleSubjectFilter}
+              onClearAll={clearSubjectFilters}
+              subjectCounts={subjectCounts}
+              totalCount={sessions.length}
+              compact
+              ariaLabel="Quick multi-subject filter toggle bar"
+            />
+          </div>
+        )}
+
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {/* Search input */}
           <div>
@@ -302,11 +394,22 @@ export const StudySessionsView: React.FC<StudySessionsViewProps> = ({
             </label>
             <select
               id="filter-subject"
-              value={subjectFilter}
-              onChange={(e) => setSubjectFilter(e.target.value)}
+              value={
+                activeSubjectFilters.length === 0
+                  ? 'ALL'
+                  : activeSubjectFilters.length === 1
+                    ? activeSubjectFilters[0]
+                    : '__MULTI__'
+              }
+              onChange={(e) => handleSelectSingleDropdown(e.target.value)}
               className="min-h-[40px] w-full rounded-lg border border-zinc-300 bg-zinc-50 px-3 py-2 text-sm text-zinc-900 focus:outline-none focus:ring-2 focus:ring-orange-500 dark:border-zinc-700/90 dark:bg-[#0E0E12] dark:text-zinc-100"
             >
               <option value="ALL">All Subjects</option>
+              {activeSubjectFilters.length > 1 && (
+                <option value="__MULTI__">
+                  Multiple ({activeSubjectFilters.length} selected)
+                </option>
+              )}
               {filterSubjects.map((subj) => (
                 <option key={subj} value={subj}>
                   {subj}
@@ -556,6 +659,20 @@ export const StudySessionsView: React.FC<StudySessionsViewProps> = ({
                               subject={session.subject}
                               preferences={subjectPreferences}
                               size="sm"
+                              active={isSubjectSelected(session.subject)}
+                              onClick={() =>
+                                toggleSubjectFilter(session.subject)
+                              }
+                              title={
+                                isSubjectSelected(session.subject)
+                                  ? `Remove ${session.subject} from multi-subject filter`
+                                  : `Add ${session.subject} to multi-subject filter`
+                              }
+                              ariaLabel={
+                                isSubjectSelected(session.subject)
+                                  ? `Remove ${session.subject} from subject filter`
+                                  : `Add ${session.subject} to subject filter`
+                              }
                             />
                             {session.tag && (
                               <span className="rounded bg-orange-500/10 px-1.5 py-0.5 text-[10px] font-medium text-orange-700 transition-transform duration-200 hover:scale-105 shadow-xs hover:shadow-orange-500/30 cursor-pointer dark:bg-orange-600/20 dark:text-orange-300">
@@ -634,6 +751,18 @@ export const StudySessionsView: React.FC<StudySessionsViewProps> = ({
                           subject={session.subject}
                           preferences={subjectPreferences}
                           size="sm"
+                          active={isSubjectSelected(session.subject)}
+                          onClick={() => toggleSubjectFilter(session.subject)}
+                          title={
+                            isSubjectSelected(session.subject)
+                              ? `Remove ${session.subject} from multi-subject filter`
+                              : `Add ${session.subject} to multi-subject filter`
+                          }
+                          ariaLabel={
+                            isSubjectSelected(session.subject)
+                              ? `Remove ${session.subject} from subject filter`
+                              : `Add ${session.subject} to subject filter`
+                          }
                         />
                         {session.tag && (
                           <span className="rounded bg-orange-500/10 px-1.5 py-0.5 text-[10px] font-medium text-orange-700 transition-transform duration-200 hover:scale-105 shadow-xs hover:shadow-orange-500/30 cursor-pointer dark:bg-orange-600/20 dark:text-orange-300">

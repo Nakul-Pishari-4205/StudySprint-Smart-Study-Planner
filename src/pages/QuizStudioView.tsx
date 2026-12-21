@@ -70,6 +70,7 @@ interface QuizStudioViewProps {
   onScheduleRevisionBlock: (subject: string, topic: string) => void;
   onScheduleAllWeakTopics?: (items: Array<{ subject: string; topic: string }>) => void;
   onConvertQuestionToFlashcard?: (question: QuizQuestion) => void;
+  onConvertMissedQuestionsToFlashcards?: (questionIds: string[]) => void;
   isOnline?: boolean;
   onStartMockExam?: (subject?: string) => void;
 }
@@ -117,6 +118,7 @@ export const QuizStudioView: React.FC<QuizStudioViewProps> = ({
   onScheduleRevisionBlock,
   onScheduleAllWeakTopics,
   onConvertQuestionToFlashcard,
+  onConvertMissedQuestionsToFlashcards,
   isOnline = true,
   onStartMockExam,
 }) => {
@@ -969,9 +971,28 @@ export const QuizStudioView: React.FC<QuizStudioViewProps> = ({
 
               {completedSummary.weakTopics.length > 0 ? (
                 <div className="mt-4 space-y-2.5">
-                  <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">
-                    Weak Topics Flagged in This Attempt (&lt; 75% accuracy):
-                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">
+                      Weak Topics Flagged in This Attempt (&lt; 75% accuracy):
+                    </p>
+                    {onScheduleAllWeakTopics && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onScheduleAllWeakTopics(
+                            completedSummary.weakTopics.map((wt) => ({
+                              subject: wt.subject,
+                              topic: wt.topic,
+                            }))
+                          )
+                        }
+                        className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/12 px-2.5 py-1 text-xs font-semibold text-amber-800 transition-colors hover:bg-amber-500/20 dark:text-amber-200 whitespace-nowrap"
+                      >
+                        <CalendarPlus className="h-3.5 w-3.5" />
+                        <span>Schedule All in Planner</span>
+                      </button>
+                    )}
+                  </div>
                   <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                     {completedSummary.weakTopics.map((wt) => (
                       <div
@@ -1012,23 +1033,51 @@ export const QuizStudioView: React.FC<QuizStudioViewProps> = ({
                 <div className="mt-4 space-y-3 border-t border-zinc-200 pt-4 dark:border-zinc-800">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-xs font-semibold text-indigo-700 dark:text-indigo-300">
-                      AI Wrong-Answer Coach
+                      Turn Mistakes Into Retention
                     </p>
-                    <button
-                      type="button"
-                      disabled={coachingBusy || !isOnline}
-                      onClick={() => void handleExplainSummaryMistakes()}
-                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
-                    >
-                      {coachingBusy ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Sparkles className="h-3.5 w-3.5" />
+                    <div className="flex flex-wrap items-center gap-2">
+                      {onConvertMissedQuestionsToFlashcards && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const missedIds = completedSummary.questionResults
+                              .filter((r) => !r.isCorrect)
+                              .map((r) => r.questionId);
+                            if (missedIds.length > 0) {
+                              onConvertMissedQuestionsToFlashcards(missedIds);
+                            }
+                          }}
+                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-teal-500/40 bg-teal-500/12 px-3 py-1.5 text-xs font-semibold text-teal-800 transition-colors hover:bg-teal-500/20 dark:text-teal-300 whitespace-nowrap"
+                        >
+                          <Layers className="h-3.5 w-3.5" />
+                          <span>
+                            Save{' '}
+                            {
+                              completedSummary.questionResults.filter(
+                                (r) => !r.isCorrect
+                              ).length
+                            }{' '}
+                            Missed as Flashcards
+                          </span>
+                        </button>
                       )}
-                      <span>
-                        {coachingBusy ? 'Analyzing…' : 'Explain My Mistakes with AI'}
-                      </span>
-                    </button>
+
+                      <button
+                        type="button"
+                        disabled={coachingBusy || !isOnline}
+                        onClick={() => void handleExplainSummaryMistakes()}
+                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+                      >
+                        {coachingBusy ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Sparkles className="h-3.5 w-3.5" />
+                        )}
+                        <span>
+                          {coachingBusy ? 'Analyzing…' : 'Explain My Mistakes with AI'}
+                        </span>
+                      </button>
+                    </div>
                   </div>
 
                   {coachingError && (

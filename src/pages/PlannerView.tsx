@@ -8,6 +8,7 @@ import {
   Circle,
   Clock,
   Coffee,
+  Download,
   Edit3,
   Globe,
   GraduationCap,
@@ -43,6 +44,7 @@ import {
   getLocalDateString,
 } from '../utils/dateUtils';
 import { SUPPORTED_HOLIDAY_COUNTRIES } from '../utils/onlineServices';
+import { downloadIcsFile } from '../utils/icsExport';
 import { SubjectBadge } from '../components/SubjectBadge';
 
 interface PlannerViewProps {
@@ -679,6 +681,32 @@ export const PlannerView: React.FC<PlannerViewProps> = ({
               <span>Auto-Suggest Plan</span>
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() => {
+              const count = downloadIcsFile({
+                blocks,
+                exams,
+                calendarName: 'StudySprint Planner & Exams',
+              });
+              if (count > 0) {
+                onNotify?.(
+                  'success',
+                  `Exported ${count} calendar event${count === 1 ? '' : 's'} (.ics) for Google, Apple & Outlook Calendar.`
+                );
+              } else {
+                onNotify?.(
+                  'info',
+                  'Add at least one study block or exam date before exporting .ics.'
+                );
+              }
+            }}
+            className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3.5 py-2 text-xs font-semibold text-zinc-700 transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:bg-[#141418] dark:text-zinc-200 dark:hover:bg-zinc-800 whitespace-nowrap"
+          >
+            <Download className="h-3.5 w-3.5" />
+            <span>Export .ics</span>
+          </button>
 
           <button
             type="button"

@@ -296,8 +296,8 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
       setSpeakingSide(null);
       return;
     }
-    const ok = speakText(text, () => setSpeakingSide(null));
-    if (ok) setSpeakingSide(side);
+    speakText(text, () => setSpeakingSide(null));
+    setSpeakingSide(side);
   };
 
   const hasSampleDecks = useMemo(

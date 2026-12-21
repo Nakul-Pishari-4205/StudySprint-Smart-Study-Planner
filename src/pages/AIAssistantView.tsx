@@ -317,8 +317,8 @@ export const AIAssistantView: React.FC<AIAssistantViewProps> = ({
       setSpeakingMsgId(null);
       return;
     }
-    const ok = speakText(content, () => setSpeakingMsgId(null));
-    if (ok) setSpeakingMsgId(msgId);
+    speakText(content, () => setSpeakingMsgId(null));
+    setSpeakingMsgId(msgId);
   };
 
   const handleSendTutorMessage = async (overridePrompt?: string) => {

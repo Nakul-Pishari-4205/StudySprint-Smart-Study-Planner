@@ -7,6 +7,7 @@ import {
   CalendarClock,
   CheckCircle2,
   Clock,
+  Download,
   GraduationCap,
   Layers,
   Loader2,
@@ -34,6 +35,7 @@ import {
   getLocalDateString,
 } from '../utils/dateUtils';
 import { SubjectBadge } from '../components/SubjectBadge';
+import { downloadIcsFile } from '../utils/icsExport';
 import type { AIAssistantInitialContext } from './AIAssistantView';
 
 interface ExamPrepViewProps {
@@ -333,14 +335,42 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowAddExam((prev) => !prev)}
-          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-orange-600 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-orange-500 shrink-0"
-        >
-          {showAddExam ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
-          <span>{showAddExam ? 'Close Form' : 'Add Exam'}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              const count = downloadIcsFile({
+                exams,
+                calendarName: 'StudySprint Exam Countdowns',
+                filename: `studysprint-exams-${getLocalDateString()}.ics`,
+              });
+              if (count > 0) {
+                onNotify?.(
+                  'success',
+                  `Exported ${count} exam reminder${count === 1 ? '' : 's'} (.ics) with 24h alerts.`
+                );
+              } else {
+                onNotify?.(
+                  'info',
+                  'Schedule at least one exam first to export calendar reminders.'
+                );
+              }
+            }}
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3.5 py-2 text-xs font-semibold text-zinc-700 transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:bg-[#141418] dark:text-zinc-200 dark:hover:bg-zinc-800 whitespace-nowrap"
+          >
+            <Download className="h-3.5 w-3.5" />
+            <span>Export .ics</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowAddExam((prev) => !prev)}
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-orange-600 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-orange-500 shrink-0"
+          >
+            {showAddExam ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+            <span>{showAddExam ? 'Close Form' : 'Add Exam'}</span>
+          </button>
+        </div>
       </div>
 
       {/* Add Exam Inline Form */}

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Area,
   AreaChart,
@@ -22,14 +22,13 @@ import {
   Brain,
   CalendarCheck2,
   Check,
-  Clock,
   FileDown,
   GraduationCap,
   Layers,
   Palette,
   Plus,
   Radar as RadarIcon,
-  Sliders,
+  RotateCcw,
   TrendingUp,
   X,
 } from 'lucide-react';
@@ -46,9 +45,13 @@ import {
 import {
   CONFIDENCE_LABELS,
   DashboardAnalytics,
+  computeAnalytics,
   computeFivePillarAnalytics,
 } from '../utils/analytics';
-import { computePeakHoursHeatmap } from '../utils/readinessAndGamification';
+import { DailyStreakMaintenanceChart } from '../components/DailyStreakMaintenanceChart';
+import { MonthlyCalendarHeatmap } from '../components/MonthlyCalendarHeatmap';
+import { MultiSubjectFilterBar } from '../components/MultiSubjectFilterBar';
+import { PeakFocusHoursChart } from '../components/PeakFocusHoursChart';
 import {
   formatHoursClean,
   formatMinutesAsDuration,
@@ -59,7 +62,6 @@ import {
   type PdfAccentTheme,
   type PdfReportCardOptions,
 } from '../utils/pdfReport';
-import { MonthlyCalendarHeatmap } from '../components/MonthlyCalendarHeatmap';
 import { SubjectBadge } from '../components/SubjectBadge';
 import { SubjectChart } from '../components/SubjectChart';
 import { WeeklyActivityCalendar } from '../components/WeeklyActivityCalendar';
@@ -72,6 +74,13 @@ interface AnalyticsViewProps {
   quizAttempts?: QuizAttemptRecord[];
   exams?: ExamCountdown[];
   chapters?: SyllabusChapter[];
+  availableSubjects?: string[];
+  selectedSubjectFilters?: string[];
+  onToggleSubjectFilter?: (subject: string) => void;
+  onClearSubjectFilters?: () => void;
+  weeklyGoalHours?: number;
+  weeklyGoalCompletionTarget?: number;
+  subjectSessionGoals?: Record<string, number>;
   isDark?: boolean;
   subjectPreferences: SubjectPreferencesMap;
   dailyStreakGoalMinutes?: number;
@@ -149,6 +158,13 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   quizAttempts = [],
   exams = [],
   chapters = [],
+  availableSubjects = [],
+  selectedSubjectFilters,
+  onToggleSubjectFilter,
+  onClearSubjectFilters,
+  weeklyGoalHours,
+  weeklyGoalCompletionTarget,
+  subjectSessionGoals = {},
   isDark = true,
   subjectPreferences,
   dailyStreakGoalMinutes = 15,
@@ -159,6 +175,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   onExportReportCardPdf,
 }) => {
   const [subjectScope, setSubjectScope] = useState<'7d' | 'all'>('7d');
+  const [localSubjectFilters, setLocalSubjectFilters] = useState<string[]>([]);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [sortField, setSortField] = useState<
     | 'subject'
@@ -177,6 +194,184 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   const [pdfIncludeCoach, setPdfIncludeCoach] = useState(true);
   const [pdfStudentName, setPdfStudentName] = useState('');
   const [pdfCustomSubtitle, setPdfCustomSubtitle] = useState('');
+
+  const { filterSubjects, subjectCounts } = useMemo(() => {
+    const counts: Record<string, number> = {};
+    const canonicalByLower = new Map<string, string>();
+
+    const register = (raw: string | undefined | null) => {
+      const trimmed = raw?.trim();
+      if (!trimmed || trimmed.toLowerCase() === 'all') return;
+      const lower = trimmed.toLowerCase();
+      if (!canonicalByLower.has(lower)) {
+        canonicalByLower.set(lower, trimmed);
+      }
+    };
+
+    for (const s of sessions) {
+      register(s.subject);
+      const canonical =
+        canonicalByLower.get(s.subject.trim().toLowerCase()) ?? s.subject;
+      counts[canonical] = (counts[canonical] ?? 0) + 1;
+    }
+    for (const b of plannerBlocks) {
+      if (b.blockType !== 'break') register(b.subject);
+    }
+    for (const c of flashcards) register(c.subject);
+    for (const q of quizAttempts) {
+      register(q.subjectFilter);
+      for (const r of q.questionResults) register(r.subject);
+    }
+    for (const e of exams) register(e.subject);
+    for (const ch of chapters) register(ch.subjectName);
+    for (const s of availableSubjects) register(s);
+
+    const list = Array.from(canonicalByLower.values()).sort((a, b) =>
+      a.localeCompare(b)
+    );
+    return { filterSubjects: list, subjectCounts: counts };
+  }, [
+    sessions,
+    plannerBlocks,
+    flashcards,
+    quizAttempts,
+    exams,
+    chapters,
+    availableSubjects,
+  ]);
+
+  const rawSubjectFilters = selectedSubjectFilters ?? localSubjectFilters;
+
+  const activeSubjectFilters = useMemo(() => {
+    if (filterSubjects.length === 0) return [];
+    const allowedMap = new Map(
+      filterSubjects.map((s) => [s.trim().toLowerCase(), s])
+    );
+    return rawSubjectFilters
+      .map((s) => allowedMap.get(s.trim().toLowerCase()))
+      .filter((s): s is string => Boolean(s));
+  }, [rawSubjectFilters, filterSubjects]);
+
+  const activeSubjectSet = useMemo(
+    () => new Set(activeSubjectFilters.map((s) => s.trim().toLowerCase())),
+    [activeSubjectFilters]
+  );
+
+  const isSubjectSelected = (subject: string) =>
+    activeSubjectSet.has(subject.trim().toLowerCase());
+
+  const toggleSubjectFilter = (subject: string) => {
+    if (onToggleSubjectFilter) {
+      onToggleSubjectFilter(subject);
+      return;
+    }
+    const targetLower = subject.trim().toLowerCase();
+    setLocalSubjectFilters((prev) => {
+      const exists = prev.some((s) => s.trim().toLowerCase() === targetLower);
+      if (exists) {
+        return prev.filter((s) => s.trim().toLowerCase() !== targetLower);
+      }
+      return [...prev, subject];
+    });
+  };
+
+  const clearSubjectFilters = () => {
+    if (onClearSubjectFilters) {
+      onClearSubjectFilters();
+      return;
+    }
+    setLocalSubjectFilters([]);
+  };
+
+  const isFilteredBySubject = activeSubjectSet.size > 0;
+
+  const filteredSessions = useMemo(
+    () =>
+      isFilteredBySubject
+        ? sessions.filter((s) =>
+            activeSubjectSet.has(s.subject.trim().toLowerCase())
+          )
+        : sessions,
+    [sessions, isFilteredBySubject, activeSubjectSet]
+  );
+
+  const filteredPlannerBlocks = useMemo(
+    () =>
+      isFilteredBySubject
+        ? plannerBlocks.filter(
+            (b) =>
+              b.blockType !== 'break' &&
+              activeSubjectSet.has(b.subject.trim().toLowerCase())
+          )
+        : plannerBlocks,
+    [plannerBlocks, isFilteredBySubject, activeSubjectSet]
+  );
+
+  const filteredFlashcards = useMemo(
+    () =>
+      isFilteredBySubject
+        ? flashcards.filter((c) =>
+            activeSubjectSet.has(c.subject.trim().toLowerCase())
+          )
+        : flashcards,
+    [flashcards, isFilteredBySubject, activeSubjectSet]
+  );
+
+  const filteredQuizAttempts = useMemo(
+    () =>
+      isFilteredBySubject
+        ? quizAttempts.filter(
+            (q) =>
+              activeSubjectSet.has(q.subjectFilter.trim().toLowerCase()) ||
+              q.questionResults.some((r) =>
+                activeSubjectSet.has(r.subject.trim().toLowerCase())
+              )
+          )
+        : quizAttempts,
+    [quizAttempts, isFilteredBySubject, activeSubjectSet]
+  );
+
+  const filteredExams = useMemo(
+    () =>
+      isFilteredBySubject
+        ? exams.filter((e) =>
+            activeSubjectSet.has(e.subject.trim().toLowerCase())
+          )
+        : exams,
+    [exams, isFilteredBySubject, activeSubjectSet]
+  );
+
+  const filteredChapters = useMemo(
+    () =>
+      isFilteredBySubject
+        ? chapters.filter((c) =>
+            activeSubjectSet.has(c.subjectName.trim().toLowerCase())
+          )
+        : chapters,
+    [chapters, isFilteredBySubject, activeSubjectSet]
+  );
+
+  const effectiveAnalytics = useMemo(() => {
+    if (!isFilteredBySubject) return analytics;
+    return computeAnalytics(
+      filteredSessions,
+      weeklyGoalHours ?? analytics.weeklyGoalHours,
+      new Date(),
+      weeklyGoalCompletionTarget ?? analytics.weeklyGoalCompletionTarget,
+      subjectSessionGoals,
+      dailyStreakGoalMinutes,
+      streakFreezeDates
+    );
+  }, [
+    isFilteredBySubject,
+    analytics,
+    filteredSessions,
+    weeklyGoalHours,
+    weeklyGoalCompletionTarget,
+    subjectSessionGoals,
+    dailyStreakGoalMinutes,
+    streakFreezeDates,
+  ]);
 
   const atLeastOneSectionSelected =
     pdfIncludeKpi || pdfIncludeSubjects || pdfIncludeHistory || pdfIncludeCoach;
@@ -199,7 +394,10 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
     if (isExportingPdf) return;
     setIsExportingPdf(true);
     try {
-      const filename = exportWeeklySummaryPdf(analytics, sessions);
+      const filename = exportWeeklySummaryPdf(
+        effectiveAnalytics,
+        filteredSessions
+      );
       onExportPdf?.(filename);
     } finally {
       window.setTimeout(() => setIsExportingPdf(false), 400);
@@ -222,33 +420,35 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
     }
   };
 
-  const sortedSubjectPerformance = [...analytics.subjectStatsAllTime].sort(
-    (a, b) => {
-      const mult = sortDir === 'asc' ? 1 : -1;
-      if (sortField === 'subject') {
-        return a.subject.localeCompare(b.subject) * mult;
-      }
-      if (sortField === 'lastStudiedDate') {
-        return a.lastStudiedDate.localeCompare(b.lastStudiedDate) * mult;
-      }
-      return (a[sortField] - b[sortField]) * mult;
+  const sortedSubjectPerformance = [
+    ...effectiveAnalytics.subjectStatsAllTime,
+  ].sort((a, b) => {
+    const mult = sortDir === 'asc' ? 1 : -1;
+    if (sortField === 'subject') {
+      return a.subject.localeCompare(b.subject) * mult;
     }
-  );
+    if (sortField === 'lastStudiedDate') {
+      return a.lastStudiedDate.localeCompare(b.lastStudiedDate) * mult;
+    }
+    return (a[sortField] - b[sortField]) * mult;
+  });
 
   const activeSubjectData =
     subjectScope === '7d'
-      ? analytics.subjectStatsLast7Days
-      : analytics.subjectStatsAllTime;
+      ? effectiveAnalytics.subjectStatsLast7Days
+      : effectiveAnalytics.subjectStatsAllTime;
 
-  const radarConfidenceData = analytics.subjectStatsAllTime.map((st) => ({
-    subject:
-      st.subject.length > 11 ? `${st.subject.slice(0, 10)}…` : st.subject,
-    fullSubject: st.subject,
-    confidence: st.averageConfidence,
-    sessionsCount: st.sessionsCount,
-  }));
+  const radarConfidenceData = effectiveAnalytics.subjectStatsAllTime.map(
+    (st) => ({
+      subject:
+        st.subject.length > 11 ? `${st.subject.slice(0, 10)}…` : st.subject,
+      fullSubject: st.subject,
+      confidence: st.averageConfidence,
+      sessionsCount: st.sessionsCount,
+    })
+  );
 
-  const cappedProgress = Math.min(100, analytics.goalCompletionPercent);
+  const cappedProgress = Math.min(100, effectiveAnalytics.goalCompletionPercent);
 
   const gridStroke = isDark ? '#27272a' : '#e4e4e7';
   const polarStroke = isDark ? '#3f3f46' : '#d4d4d8';
@@ -261,14 +461,25 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
     color: isDark ? '#f4f4f5' : '#18181b',
   };
 
-  const fivePillars = computeFivePillarAnalytics({
-    analytics,
-    plannerBlocks,
-    flashcards,
-    quizAttempts,
-    exams,
-    chapters,
-  });
+  const fivePillars = useMemo(
+    () =>
+      computeFivePillarAnalytics({
+        analytics: effectiveAnalytics,
+        plannerBlocks: filteredPlannerBlocks,
+        flashcards: filteredFlashcards,
+        quizAttempts: filteredQuizAttempts,
+        exams: filteredExams,
+        chapters: filteredChapters,
+      }),
+    [
+      effectiveAnalytics,
+      filteredPlannerBlocks,
+      filteredFlashcards,
+      filteredQuizAttempts,
+      filteredExams,
+      filteredChapters,
+    ]
+  );
 
   const hasAnyAnalyticsData =
     sessions.length > 0 ||
@@ -276,6 +487,13 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
     flashcards.length > 0 ||
     quizAttempts.length > 0 ||
     exams.length > 0;
+
+  const hasFilteredAnalyticsData =
+    filteredSessions.length > 0 ||
+    filteredPlannerBlocks.length > 0 ||
+    filteredFlashcards.length > 0 ||
+    filteredQuizAttempts.length > 0 ||
+    filteredExams.length > 0;
 
   if (!hasAnyAnalyticsData) {
     return (
@@ -388,79 +606,115 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
         </div>
       </div>
 
-      {/* Five Analytics Pillars Overview Bar */}
-      <section
-        aria-label="Five Analytics Pillars Overview"
-        className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5"
-      >
-        <div className="rounded-xl border border-zinc-200 bg-white p-3.5 dark:border-zinc-800/90 dark:bg-[#141418]">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-orange-600 dark:text-orange-400">
-            Pillar 1 · Momentum
-          </p>
-          <p className="mt-1 font-mono-tabular text-lg font-bold text-zinc-900 dark:text-zinc-50">
-            {formatHoursClean(analytics.totalHoursLast7Days)}h / {formatHoursClean(analytics.weeklyGoalHours)}h
-          </p>
-          <p className="mt-0.5 font-mono-tabular text-[11px] text-zinc-500">
-            {analytics.studyStreakDays}d streak · {analytics.activeDaysLast7Days}/7 days
-          </p>
-        </div>
+      {/* Quick Multi-Subject Filter Toggle Bar */}
+      <MultiSubjectFilterBar
+        subjects={filterSubjects}
+        selectedSubjects={activeSubjectFilters}
+        subjectPreferences={subjectPreferences}
+        onToggleSubject={toggleSubjectFilter}
+        onClearAll={clearSubjectFilters}
+        subjectCounts={subjectCounts}
+        totalCount={sessions.length}
+        countLabel="sessions logged"
+        title="Multi-Subject Analytics Filter"
+        description="Toggle multiple subjects simultaneously to isolate KPIs, focus hours, confidence charts, and pillar breakdowns."
+        ariaLabel="Multi-subject analytics filter toggle bar"
+      />
 
-        <div className="rounded-xl border border-zinc-200 bg-white p-3.5 dark:border-zinc-800/90 dark:bg-[#141418]">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-indigo-600 dark:text-indigo-400">
-            Pillar 2 · Mastery
+      {!hasFilteredAnalyticsData ? (
+        <div className="rounded-xl border border-dashed border-zinc-300 bg-white p-10 text-center dark:border-zinc-800 dark:bg-[#141418]">
+          <BarChart3 className="mx-auto h-9 w-9 text-zinc-400 dark:text-zinc-600" />
+          <h2 className="mt-3 font-display text-base font-semibold text-zinc-900 dark:text-zinc-100">
+            No study activity recorded for the selected subjects
+          </h2>
+          <p className="mx-auto mt-1 max-w-md text-xs text-zinc-600 dark:text-zinc-400">
+            {activeSubjectFilters.join(', ')} — try adding more subjects or
+            resetting to view all subjects.
           </p>
-          <p className="mt-1 font-mono-tabular text-lg font-bold text-zinc-900 dark:text-zinc-50">
-            {analytics.averageConfidenceAllTime !== null
-              ? `${analytics.averageConfidenceAllTime.toFixed(1)} / 5`
-              : '—'}
-          </p>
-          <p className="mt-0.5 font-mono-tabular text-[11px] text-zinc-500">
-            {analytics.subjectStatsAllTime.length} subjects tracked
-          </p>
+          <button
+            type="button"
+            onClick={clearSubjectFilters}
+            className="mt-4 inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-orange-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-orange-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>Show All Subjects</span>
+          </button>
         </div>
+      ) : (
+        <>
+          {/* Five Analytics Pillars Overview Bar */}
+          <section
+            aria-label="Five Analytics Pillars Overview"
+            className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5"
+          >
+            <div className="rounded-xl border border-zinc-200 bg-white p-3.5 dark:border-zinc-800/90 dark:bg-[#141418]">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-orange-600 dark:text-orange-400">
+                Pillar 1 · Momentum
+              </p>
+              <p className="mt-1 font-mono-tabular text-lg font-bold text-zinc-900 dark:text-zinc-50">
+                {formatHoursClean(effectiveAnalytics.totalHoursLast7Days)}h / {formatHoursClean(effectiveAnalytics.weeklyGoalHours)}h
+              </p>
+              <p className="mt-0.5 font-mono-tabular text-[11px] text-zinc-500">
+                {effectiveAnalytics.studyStreakDays}d streak · {effectiveAnalytics.activeDaysLast7Days}/7 days
+              </p>
+            </div>
 
-        <div className="rounded-xl border border-zinc-200 bg-white p-3.5 dark:border-zinc-800/90 dark:bg-[#141418]">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-teal-600 dark:text-teal-400">
-            Pillar 3 · Adherence
-          </p>
-          <p className="mt-1 font-mono-tabular text-lg font-bold text-zinc-900 dark:text-zinc-50">
-            {fivePillars.adherence.adherencePercent !== null
-              ? `${fivePillars.adherence.adherencePercent}%`
-              : '—'}
-          </p>
-          <p className="mt-0.5 font-mono-tabular text-[11px] text-zinc-500">
-            {fivePillars.adherence.completedCount}/{fivePillars.adherence.totalBlocks} blocks done (7d)
-          </p>
-        </div>
+            <div className="rounded-xl border border-zinc-200 bg-white p-3.5 dark:border-zinc-800/90 dark:bg-[#141418]">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-indigo-600 dark:text-indigo-400">
+                Pillar 2 · Mastery
+              </p>
+              <p className="mt-1 font-mono-tabular text-lg font-bold text-zinc-900 dark:text-zinc-50">
+                {effectiveAnalytics.averageConfidenceAllTime !== null
+                  ? `${effectiveAnalytics.averageConfidenceAllTime.toFixed(1)} / 5`
+                  : '—'}
+              </p>
+              <p className="mt-0.5 font-mono-tabular text-[11px] text-zinc-500">
+                {effectiveAnalytics.subjectStatsAllTime.length} subjects tracked
+              </p>
+            </div>
 
-        <div className="rounded-xl border border-zinc-200 bg-white p-3.5 dark:border-zinc-800/90 dark:bg-[#141418]">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-600 dark:text-emerald-400">
-            Pillar 4 · Retention
-          </p>
-          <p className="mt-1 font-mono-tabular text-lg font-bold text-zinc-900 dark:text-zinc-50">
-            {fivePillars.flashcardRetention.retentionPercent !== null
-              ? `${fivePillars.flashcardRetention.retentionPercent}%`
-              : '—'}
-          </p>
-          <p className="mt-0.5 font-mono-tabular text-[11px] text-zinc-500">
-            {fivePillars.flashcardRetention.masteredCards} mastered · {fivePillars.flashcardRetention.dueCards} due
-          </p>
-        </div>
+            <div className="rounded-xl border border-zinc-200 bg-white p-3.5 dark:border-zinc-800/90 dark:bg-[#141418]">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-teal-600 dark:text-teal-400">
+                Pillar 3 · Adherence
+              </p>
+              <p className="mt-1 font-mono-tabular text-lg font-bold text-zinc-900 dark:text-zinc-50">
+                {fivePillars.adherence.adherencePercent !== null
+                  ? `${fivePillars.adherence.adherencePercent}%`
+                  : '—'}
+              </p>
+              <p className="mt-0.5 font-mono-tabular text-[11px] text-zinc-500">
+                {fivePillars.adherence.completedCount}/{fivePillars.adherence.totalBlocks} blocks done (7d)
+              </p>
+            </div>
 
-        <div className="col-span-2 rounded-xl border border-zinc-200 bg-white p-3.5 sm:col-span-1 dark:border-zinc-800/90 dark:bg-[#141418]">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-amber-600 dark:text-amber-400">
-            Pillar 5 · Exam &amp; Quiz
-          </p>
-          <p className="mt-1 font-mono-tabular text-lg font-bold text-zinc-900 dark:text-zinc-50">
-            {fivePillars.examAndQuiz.averageAccuracy !== null
-              ? `${fivePillars.examAndQuiz.averageAccuracy}% avg`
-              : '—'}
-          </p>
-          <p className="mt-0.5 font-mono-tabular text-[11px] text-zinc-500">
-            {fivePillars.examAndQuiz.totalAttempts} quizzes · {fivePillars.examAndQuiz.upcomingExams.length} upcoming
-          </p>
-        </div>
-      </section>
+            <div className="rounded-xl border border-zinc-200 bg-white p-3.5 dark:border-zinc-800/90 dark:bg-[#141418]">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-600 dark:text-emerald-400">
+                Pillar 4 · Retention
+              </p>
+              <p className="mt-1 font-mono-tabular text-lg font-bold text-zinc-900 dark:text-zinc-50">
+                {fivePillars.flashcardRetention.retentionPercent !== null
+                  ? `${fivePillars.flashcardRetention.retentionPercent}%`
+                  : '—'}
+              </p>
+              <p className="mt-0.5 font-mono-tabular text-[11px] text-zinc-500">
+                {fivePillars.flashcardRetention.masteredCards} mastered · {fivePillars.flashcardRetention.dueCards} due
+              </p>
+            </div>
+
+            <div className="col-span-2 rounded-xl border border-zinc-200 bg-white p-3.5 sm:col-span-1 dark:border-zinc-800/90 dark:bg-[#141418]">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-amber-600 dark:text-amber-400">
+                Pillar 5 · Exam &amp; Quiz
+              </p>
+              <p className="mt-1 font-mono-tabular text-lg font-bold text-zinc-900 dark:text-zinc-50">
+                {fivePillars.examAndQuiz.averageAccuracy !== null
+                  ? `${fivePillars.examAndQuiz.averageAccuracy}% avg`
+                  : '—'}
+              </p>
+              <p className="mt-0.5 font-mono-tabular text-[11px] text-zinc-500">
+                {fivePillars.examAndQuiz.totalAttempts} quizzes · {fivePillars.examAndQuiz.upcomingExams.length} upcoming
+              </p>
+            </div>
+          </section>
 
       {/* 1. Study-Session History Summary Cards (Pillar 1) */}
       <section
@@ -475,10 +729,10 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
             Total Logged Time
           </p>
           <p className="mt-2 font-mono-tabular text-xl font-bold text-zinc-900 dark:text-zinc-50 sm:text-2xl">
-            {formatHoursClean(analytics.totalHoursAllTime)} hrs
+            {formatHoursClean(effectiveAnalytics.totalHoursAllTime)} hrs
           </p>
           <p className="mt-1 font-mono-tabular text-xs text-zinc-500">
-            {formatMinutesAsDuration(analytics.totalMinutesAllTime)} all time
+            {formatMinutesAsDuration(effectiveAnalytics.totalMinutesAllTime)} all time
           </p>
         </div>
 
@@ -490,10 +744,10 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
             Total Sessions
           </p>
           <p className="mt-2 font-mono-tabular text-xl font-bold text-zinc-900 dark:text-zinc-50 sm:text-2xl">
-            {sessions.length}
+            {filteredSessions.length}
           </p>
           <p className="mt-1 font-mono-tabular text-xs text-zinc-500">
-            {analytics.sessionsCountLast7Days} in last 7 days
+            {effectiveAnalytics.sessionsCountLast7Days} in last 7 days
           </p>
         </div>
 
@@ -505,7 +759,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
             Avg Session Length
           </p>
           <p className="mt-2 font-mono-tabular text-xl font-bold text-zinc-900 dark:text-zinc-50 sm:text-2xl">
-            {analytics.averageSessionMinutesAllTime}m
+            {effectiveAnalytics.averageSessionMinutesAllTime}m
           </p>
           <p className="mt-1 text-xs text-zinc-500">Per recorded session</p>
         </div>
@@ -518,10 +772,10 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
             Subjects Covered
           </p>
           <p className="mt-2 font-mono-tabular text-xl font-bold text-zinc-900 dark:text-zinc-50 sm:text-2xl">
-            {analytics.subjectStatsAllTime.length}
+            {effectiveAnalytics.subjectStatsAllTime.length}
           </p>
           <p className="mt-1 font-mono-tabular text-xs text-zinc-500">
-            {analytics.activeDaysLast7Days}/7 active days this week
+            {effectiveAnalytics.activeDaysLast7Days}/7 active days this week
           </p>
         </div>
       </section>
@@ -557,14 +811,14 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
               </p>
             </div>
             <span className="font-mono-tabular text-xs text-zinc-500 dark:text-zinc-400">
-              {analytics.activeDaysLast7Days}/7 days
+              {effectiveAnalytics.activeDaysLast7Days}/7 days
             </span>
           </div>
 
           <div className="min-w-0 flex-1" style={{ height: 280 }}>
             <ResponsiveContainer width="100%" height={280}>
               <AreaChart
-                data={analytics.dailyActivityLast7Days}
+                data={effectiveAnalytics.dailyActivityLast7Days}
                 margin={{ top: 8, right: 12, left: -12, bottom: 16 }}
               >
                 <defs>
@@ -623,6 +877,13 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
         </div>
       </div>
 
+      {/* 2b. Dedicated Peak Focus Hours Deep-Dive */}
+      <PeakFocusHoursChart
+        sessions={filteredSessions}
+        subjectPreferences={subjectPreferences}
+        isDark={isDark}
+      />
+
       {/* 3. Dedicated Subject Confidence Radar Chart & Confidence Distribution */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {/* Subject Confidence Radar Chart */}
@@ -664,7 +925,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                 averages:
               </p>
               <div className="mt-4 space-y-2">
-                {analytics.subjectStatsAllTime.map((st) => (
+                {effectiveAnalytics.subjectStatsAllTime.map((st) => (
                   <div
                     key={st.subject}
                     className="flex items-center justify-between rounded-md border border-zinc-200 bg-white px-3 py-2 text-xs dark:border-zinc-800 dark:bg-[#141418]"
@@ -673,6 +934,8 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                       subject={st.subject}
                       preferences={subjectPreferences}
                       size="sm"
+                      active={isSubjectSelected(st.subject)}
+                      onClick={() => toggleSubjectFilter(st.subject)}
                     />
                     <span className="font-mono-tabular font-semibold text-orange-600 dark:text-orange-400">
                       {st.averageConfidence.toFixed(1)} / 5
@@ -730,8 +993,8 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                   />
                 </RadarChart>
               </ResponsiveContainer>
-              {analytics.subjectStatsAllTime.length > 0 && (() => {
-                const byConf = [...analytics.subjectStatsAllTime].sort((a, b) => {
+              {effectiveAnalytics.subjectStatsAllTime.length > 0 && (() => {
+                const byConf = [...effectiveAnalytics.subjectStatsAllTime].sort((a, b) => {
                   if (b.averageConfidence !== a.averageConfidence) {
                     return b.averageConfidence - a.averageConfidence;
                   }
@@ -741,7 +1004,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                   return a.subject.localeCompare(b.subject);
                 });
                 const strongest = byConf[0];
-                const weakest = analytics.weakestSubject ?? byConf[byConf.length - 1];
+                const weakest = effectiveAnalytics.weakestSubject ?? byConf[byConf.length - 1];
                 return (
                   <p className="mt-2 border-t border-zinc-200 pt-2.5 text-center font-mono-tabular text-xs text-zinc-600 dark:border-zinc-800/80 dark:text-zinc-400">
                     <span>
@@ -777,7 +1040,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           <div className="min-w-0 flex-1" style={{ height: 290 }}>
             <ResponsiveContainer width="100%" height={290}>
               <BarChart
-                data={analytics.confidenceDistribution}
+                data={effectiveAnalytics.confidenceDistribution}
                 margin={{ top: 8, right: 12, left: -16, bottom: 8 }}
               >
                 <CartesianGrid
@@ -810,7 +1073,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                   ]}
                 />
                 <Bar dataKey="count" radius={[6, 6, 0, 0]} maxBarSize={44}>
-                  {analytics.confidenceDistribution.map((entry, idx) => (
+                  {effectiveAnalytics.confidenceDistribution.map((entry, idx) => (
                     <Cell
                       key={entry.rating}
                       fill={CONFIDENCE_COLORS[idx % CONFIDENCE_COLORS.length]}
@@ -834,25 +1097,25 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
               Weekly Target Progress
             </h3>
             <p className="mt-0.5 text-xs text-zinc-600 dark:text-zinc-400">
-              {formatHoursClean(analytics.totalHoursLast7Days)} of{' '}
-              {formatHoursClean(analytics.weeklyGoalHours)} hours completed in
+              {formatHoursClean(effectiveAnalytics.totalHoursLast7Days)} of{' '}
+              {formatHoursClean(effectiveAnalytics.weeklyGoalHours)} hours completed in
               the last 7 days
             </p>
 
             <div className="mt-4">
               <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-xs font-mono-tabular">
                 <span className="text-zinc-800 dark:text-zinc-300">
-                  {analytics.goalCompletionPercent.toFixed(1).replace(/\.0$/, '')}%
+                  {effectiveAnalytics.goalCompletionPercent.toFixed(1).replace(/\.0$/, '')}%
                   complete
                 </span>
                 <span className="text-zinc-600 dark:text-zinc-400">
-                  {formatHoursClean(analytics.remainingGoalHours)} hrs remaining
+                  {formatHoursClean(effectiveAnalytics.remainingGoalHours)} hrs remaining
                 </span>
               </div>
               <div className="h-2.5 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
                 <div
                   className={`h-full rounded-full ${
-                    analytics.goalAchieved ? 'bg-emerald-500' : 'bg-orange-500'
+                    effectiveAnalytics.goalAchieved ? 'bg-emerald-500' : 'bg-orange-500'
                   }`}
                   style={{ width: `${cappedProgress}%` }}
                 />
@@ -870,7 +1133,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                   Active Study Days (7d)
                 </span>
                 <span className="font-mono-tabular font-semibold text-zinc-900 dark:text-zinc-200">
-                  {analytics.activeDaysLast7Days} / 7 days
+                  {effectiveAnalytics.activeDaysLast7Days} / 7 days
                 </span>
               </div>
               <div className="flex items-center justify-between py-2.5">
@@ -878,8 +1141,8 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                   Current / Longest Streak
                 </span>
                 <span className="font-mono-tabular font-semibold text-zinc-900 dark:text-zinc-200">
-                  {analytics.studyStreakDays}d /{' '}
-                  {analytics.longestStudyStreakDays}d
+                  {effectiveAnalytics.studyStreakDays}d /{' '}
+                  {effectiveAnalytics.longestStudyStreakDays}d
                 </span>
               </div>
               <div className="flex items-center justify-between py-2.5">
@@ -887,8 +1150,8 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                   7-Day Avg Confidence
                 </span>
                 <span className="font-mono-tabular font-semibold text-zinc-900 dark:text-zinc-200">
-                  {analytics.averageConfidenceLast7Days !== null
-                    ? `${analytics.averageConfidenceLast7Days.toFixed(1)} / 5`
+                  {effectiveAnalytics.averageConfidenceLast7Days !== null
+                    ? `${effectiveAnalytics.averageConfidenceLast7Days.toFixed(1)} / 5`
                     : '—'}
                 </span>
               </div>
@@ -909,18 +1172,29 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
             </p>
           </div>
           <div className="mt-5">
-            <WeeklyActivityCalendar days={analytics.dailyActivityLast7Days} />
+            <WeeklyActivityCalendar days={effectiveAnalytics.dailyActivityLast7Days} />
           </div>
         </div>
       </div>
 
-      {/* 4b. Monthly Calendar Heatmap & Streak History */}
-      <MonthlyCalendarHeatmap
-        sessions={sessions}
+      {/* 4b. Dedicated Daily Streak Maintenance Chart (Last 30 Days) */}
+      <DailyStreakMaintenanceChart
+        days={effectiveAnalytics.dailyActivityLast30Days}
         dailyStreakGoalMinutes={dailyStreakGoalMinutes}
         streakFreezeDates={streakFreezeDates}
-        currentStreakDays={analytics.studyStreakDays}
-        longestStreakDays={analytics.longestStudyStreakDays}
+        currentStreakDays={effectiveAnalytics.studyStreakDays}
+        longestStreakDays={effectiveAnalytics.longestStudyStreakDays}
+        isDark={isDark}
+        onOpenNewSessionForDate={onOpenNewSessionForDate}
+      />
+
+      {/* 4c. Monthly Calendar Heatmap & Streak History */}
+      <MonthlyCalendarHeatmap
+        sessions={filteredSessions}
+        dailyStreakGoalMinutes={dailyStreakGoalMinutes}
+        streakFreezeDates={streakFreezeDates}
+        currentStreakDays={effectiveAnalytics.studyStreakDays}
+        longestStreakDays={effectiveAnalytics.longestStudyStreakDays}
         onOpenNewSessionForDate={onOpenNewSessionForDate}
       />
 
@@ -1012,9 +1286,9 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
               <tbody className="divide-y divide-zinc-200 text-sm dark:divide-zinc-800/60">
                 {sortedSubjectPerformance.map((st) => {
                   const sharePct =
-                    analytics.totalMinutesAllTime > 0
+                    effectiveAnalytics.totalMinutesAllTime > 0
                       ? Math.round(
-                          (st.totalMinutes / analytics.totalMinutesAllTime) * 100
+                          (st.totalMinutes / effectiveAnalytics.totalMinutesAllTime) * 100
                         )
                       : 0;
                   const roundedConfLevel = Math.min(
@@ -1038,6 +1312,13 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                           subject={st.subject}
                           preferences={subjectPreferences}
                           size="sm"
+                          active={isSubjectSelected(st.subject)}
+                          onClick={() => toggleSubjectFilter(st.subject)}
+                          title={
+                            isSubjectSelected(st.subject)
+                              ? `Remove ${st.subject} from multi-subject filter`
+                              : `Filter Analytics by ${st.subject}`
+                          }
                         />
                       </td>
                       <td className="px-4 py-3 text-right font-mono-tabular text-zinc-800 dark:text-zinc-200">
@@ -1086,21 +1367,25 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
               </tbody>
               <tfoot>
                 <tr className="border-t border-zinc-200 bg-zinc-50 text-xs font-semibold text-zinc-700 dark:border-zinc-800 dark:bg-[#101014] dark:text-zinc-300">
-                  <td className="px-4 py-3">All Subjects Total</td>
+                  <td className="px-4 py-3">
+                    {isFilteredBySubject
+                      ? `Selected Subjects (${effectiveAnalytics.subjectStatsAllTime.length})`
+                      : 'All Subjects Total'}
+                  </td>
                   <td className="px-4 py-3 text-right font-mono-tabular">
-                    {analytics.subjectStatsAllTime.reduce(
+                    {effectiveAnalytics.subjectStatsAllTime.reduce(
                       (sum, st) => sum + st.sessionsCount,
                       0
                     )}
                   </td>
                   <td className="px-4 py-3 text-right font-mono-tabular whitespace-nowrap">
-                    {formatMinutesAsDuration(analytics.totalMinutesAllTime)} (
-                    {formatHoursClean(analytics.totalHoursAllTime)}h)
+                    {formatMinutesAsDuration(effectiveAnalytics.totalMinutesAllTime)} (
+                    {formatHoursClean(effectiveAnalytics.totalHoursAllTime)}h)
                   </td>
                   <td className="px-4 py-3 text-right font-mono-tabular">100%</td>
                   <td className="px-4 py-3 text-right font-mono-tabular">
-                    {analytics.averageConfidenceAllTime !== null
-                      ? `${analytics.averageConfidenceAllTime.toFixed(1)}/5`
+                    {effectiveAnalytics.averageConfidenceAllTime !== null
+                      ? `${effectiveAnalytics.averageConfidenceAllTime.toFixed(1)}/5`
                       : '—'}
                   </td>
                   <td className="px-4 py-3 text-right text-zinc-500">—</td>
@@ -1114,9 +1399,9 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
         <div className="space-y-3 md:hidden">
           {sortedSubjectPerformance.map((st) => {
             const sharePct =
-              analytics.totalMinutesAllTime > 0
+              effectiveAnalytics.totalMinutesAllTime > 0
                 ? Math.round(
-                    (st.totalMinutes / analytics.totalMinutesAllTime) * 100
+                    (st.totalMinutes / effectiveAnalytics.totalMinutesAllTime) * 100
                   )
                 : 0;
             const recencyText =
@@ -1136,6 +1421,8 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                     subject={st.subject}
                     preferences={subjectPreferences}
                     size="sm"
+                    active={isSubjectSelected(st.subject)}
+                    onClick={() => toggleSubjectFilter(st.subject)}
                   />
                   <span className="font-mono-tabular text-xs text-zinc-600 dark:text-zinc-400">
                     {sharePct}% of total
@@ -1189,76 +1476,6 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
         </div>
       </section>
 
-      {/* Peak Productivity Hours Heatmap */}
-      {(() => {
-        const heatmap = computePeakHoursHeatmap(sessions);
-        const dayLabels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-        return (
-          <section className="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800/90 dark:bg-[#141418] sm:p-6">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="flex items-center gap-2 font-display text-base font-semibold text-zinc-900 dark:text-zinc-100">
-                  <Clock className="h-4 w-4 text-orange-500" />
-                  Peak Productivity Hours Heatmap
-                </h2>
-                <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-                  See which days and time windows produce your deepest study momentum.
-                </p>
-              </div>
-              {heatmap.bestBucket && heatmap.bestBucket.minutes > 0 && (
-                <span className="rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
-                  Best window: <strong>{heatmap.bestBucket.label}</strong> ({heatmap.bestBucket.range})
-                </span>
-              )}
-            </div>
-
-            <div className="overflow-x-auto">
-              <div className="min-w-[520px] space-y-1.5">
-                <div className="grid grid-cols-7 gap-1.5 pl-12 text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
-                  {heatmap.buckets.map((b) => (
-                    <div key={b.label} className="col-span-1 text-center">
-                      <div>{b.label}</div>
-                      <div className="font-mono-tabular text-[10px] opacity-75">{b.range}</div>
-                    </div>
-                  ))}
-                </div>
-                {heatmap.grid.map((row, dayIdx) => (
-                  <div key={dayLabels[dayIdx]} className="flex items-center gap-1.5">
-                    <span className="w-10 shrink-0 text-right font-mono-tabular text-[11px] font-medium text-zinc-500">
-                      {dayLabels[dayIdx]}
-                    </span>
-                    <div className="grid flex-1 grid-cols-6 gap-1.5">
-                      {row.map((mins, bIdx) => {
-                        const intensity = heatmap.maxCell > 0 ? mins / heatmap.maxCell : 0;
-                        const bgClass =
-                          mins === 0
-                            ? 'bg-zinc-100 dark:bg-zinc-900'
-                            : intensity >= 0.75
-                              ? 'bg-orange-500 text-white'
-                              : intensity >= 0.45
-                                ? 'bg-orange-400/80 text-white'
-                                : intensity >= 0.2
-                                  ? 'bg-orange-300/60 text-zinc-900 dark:bg-orange-500/40 dark:text-orange-100'
-                                  : 'bg-orange-200/50 text-zinc-800 dark:bg-orange-500/20 dark:text-orange-200';
-                        return (
-                          <div
-                            key={bIdx}
-                            title={`${dayLabels[dayIdx]} ${heatmap.buckets[bIdx].range}: ${Math.round(mins)} min`}
-                            className={`flex h-9 items-center justify-center rounded-md font-mono-tabular text-[11px] font-medium transition-colors ${bgClass}`}
-                          >
-                            {mins > 0 ? `${Math.round(mins)}m` : '·'}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </section>
-        );
-      })()}
-
       {/* Pillar 3 & Pillar 4: Planner Schedule Adherence & Flashcard SM-2 Retention */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {/* Pillar 3: Planner Schedule Adherence */}
@@ -1304,7 +1521,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
             <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-3 dark:border-zinc-800 dark:bg-[#0F0F13]">
               <p className="text-[11px] text-zinc-500">Actual (7d)</p>
               <p className="mt-0.5 font-mono-tabular text-base font-bold text-zinc-900 dark:text-zinc-100">
-                {formatMinutesAsDuration(analytics.totalMinutesLast7Days)}
+                {formatMinutesAsDuration(effectiveAnalytics.totalMinutesLast7Days)}
               </p>
             </div>
           </div>
@@ -1640,6 +1857,8 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           </div>
         </div>
       </section>
+        </>
+      )}
 
       {/* Customize PDF Report Card Modal */}
       {customPdfModalOpen && (

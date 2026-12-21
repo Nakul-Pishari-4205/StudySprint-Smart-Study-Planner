@@ -19,7 +19,15 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const PORT = Number(process.env.PORT || 3000);
+const portArgIndex = process.argv.findIndex((arg) => arg === '--port');
+const cliPort =
+  portArgIndex !== -1 && process.argv[portArgIndex + 1]
+    ? Number(process.argv[portArgIndex + 1])
+    : NaN;
+const PORT =
+  Number.isFinite(cliPort) && cliPort > 0
+    ? cliPort
+    : Number(process.env.PORT || 3000);
 const MODEL_NAME = process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
 
 function getAiClient(): GoogleGenAI | null {
@@ -1850,41 +1858,117 @@ app.post('/api/ai/oral-exam-evaluate', async (req: Request, res: Response) => {
   }
 });
 
+app.get('/health', (_req: Request, res: Response) => {
+  res.status(200).json({ status: 'ok' });
+});
+
 async function startServer() {
   const isProd = process.env.NODE_ENV === 'production';
   const httpServer = http.createServer(app);
 
   if (!isProd) {
-    const { createServer: createViteServer } = await import('vite');
-    const hmrDisabled = process.env.DISABLE_HMR === 'true';
-    const vite = await createViteServer({
-      server: {
-        middlewareMode: true,
-        hmr: hmrDisabled ? false : { server: httpServer },
-      },
-      appType: 'spa',
-    });
-    app.use(vite.middlewares);
-  } else {
-    const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
-    app.use((req: Request, res: Response, next) => {
-      if (req.path.startsWith('/api/')) {
-        next();
-        return;
+    const hmrEnabled = process.env.DISABLE_HMR === 'false';
+    const viteReadyPromise = (async () => {
+      const { createServer: createViteServer } = await import('vite');
+      return createViteServer({
+        server: {
+          middlewareMode: true,
+          hmr: hmrEnabled ? { server: httpServer } : false,
+          ws: hmrEnabled ? undefined : false,
+          watch: hmrEnabled ? {} : null,
+        },
+        appType: 'spa',
+      });
+    })();
+
+    if (!hmrEnabled) {
+      app.get('/@vite/client', async (_req: Request, res: Response, next) => {
+        try {
+          const vite = await viteReadyPromise;
+          const transformed = await vite.transformRequest('/@vite/client');
+          if (!transformed?.code) {
+            next();
+            return;
+          }
+          const patched = transformed.code
+            .replace(
+              'transport.connect(createHMRHandler(handleMessage));',
+              '/* HMR disabled in non-WebSocket dev proxy */'
+            )
+            .replace(
+              'else throw new SendBeforeConnectError("send was called before connect");',
+              'else return;'
+            );
+          res.type('application/javascript').send(patched);
+        } catch {
+          next();
+        }
+      });
+    }
+
+    app.use(async (req: Request, res: Response, next) => {
+      try {
+        const vite = await viteReadyPromise;
+        vite.middlewares(req, res, next);
+      } catch (err) {
+        next(err);
       }
-      const indexPath = path.join(distDir, 'index.html');
-      if (fs.existsSync(indexPath)) {
-        res.sendFile(indexPath);
-      } else {
-        res.status(404).send('Build output not found. Run npm run build first.');
-      }
     });
+
+    // Begin listening immediately so dev environment health checks reach port 3000 without waiting for Vite warmup
+    httpServer.listen(PORT, '0.0.0.0', () => {
+      console.log(`StudySprint server running on http://localhost:${PORT}`);
+    });
+
+    await viteReadyPromise;
+    return;
   }
+
+  const distDir = path.resolve(__dirname, 'dist');
+  app.use(
+    '/assets',
+    express.static(path.join(distDir, 'assets'), {
+      maxAge: '1y',
+      immutable: true,
+    })
+  );
+  app.use(
+    express.static(distDir, {
+      setHeaders: (res, filePath) => {
+        if (
+          filePath.endsWith('index.html') ||
+          filePath.endsWith('sw.js') ||
+          filePath.endsWith('manifest.webmanifest')
+        ) {
+          res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        }
+      },
+    })
+  );
+  app.use((req: Request, res: Response, next) => {
+    if (
+      req.path.startsWith('/api/') ||
+      req.path.startsWith('/assets/') ||
+      /\.[a-z0-9]{1,8}$/i.test(req.path)
+    ) {
+      next();
+      return;
+    }
+    const indexPath = path.join(distDir, 'index.html');
+    if (fs.existsSync(indexPath)) {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.sendFile(indexPath);
+    } else {
+      res.status(404).send('Build output not found. Run npm run build first.');
+    }
+  });
 
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`StudySprint server running on http://localhost:${PORT}`);
   });
 }
 
-void startServer();
+startServer().catch((err) => {
+  console.error('Failed to start StudySprint server:', err);
+  process.exit(1);
+});

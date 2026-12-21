@@ -44,6 +44,114 @@
         }
       })();
     </script>
+    <style>
+      html,
+      body {
+        margin: 0;
+        min-height: 100%;
+        background-color: #f4f4f5;
+        color: #18181b;
+        font-family: 'DM Sans', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      }
+      html.dark,
+      html.dark body {
+        background-color: #0b0b0e;
+        color: #f4f4f5;
+      }
+      #ss-boot-loader {
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 1.5rem;
+        box-sizing: border-box;
+      }
+      .ss-boot-card {
+        width: 100%;
+        max-width: 26rem;
+        border-radius: 1rem;
+        padding: 2rem;
+        text-align: center;
+        box-sizing: border-box;
+        background: rgba(255, 255, 255, 0.96);
+        border: 1px solid rgba(228, 228, 231, 0.95);
+        box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.08);
+      }
+      html.dark .ss-boot-card {
+        background: rgba(20, 20, 24, 0.96);
+        border-color: rgba(39, 39, 42, 0.95);
+        box-shadow: 0 20px 35px -5px rgba(0, 0, 0, 0.55);
+      }
+      .ss-boot-logo-wrap {
+        width: 4rem;
+        height: 4rem;
+        margin: 0 auto;
+        border-radius: 1rem;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: linear-gradient(135deg, rgba(249, 115, 22, 0.16), rgba(99, 102, 241, 0.12));
+        border: 1px solid rgba(249, 115, 22, 0.35);
+      }
+      .ss-boot-title {
+        margin: 1.1rem 0 0;
+        font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+        font-weight: 700;
+        font-size: 1.45rem;
+        letter-spacing: -0.02em;
+      }
+      .ss-boot-sub {
+        margin: 0.3rem 0 0;
+        font-size: 0.75rem;
+        opacity: 0.68;
+      }
+      .ss-boot-track {
+        margin-top: 1.35rem;
+        height: 0.45rem;
+        width: 100%;
+        overflow: hidden;
+        border-radius: 9999px;
+        background: rgba(161, 161, 170, 0.25);
+      }
+      .ss-boot-bar {
+        height: 100%;
+        width: 42%;
+        border-radius: 9999px;
+        background: linear-gradient(90deg, #f97316, #f59e0b, #6366f1);
+        animation: ssBootPulse 1.3s ease-in-out infinite alternate;
+      }
+      @keyframes ssBootPulse {
+        0% {
+          transform: translateX(-10%);
+          width: 32%;
+        }
+        100% {
+          transform: translateX(85%);
+          width: 52%;
+        }
+      }
+      .ss-boot-status {
+        margin-top: 0.75rem;
+        font-size: 0.75rem;
+        font-weight: 500;
+        opacity: 0.75;
+      }
+      .ss-boot-retry {
+        margin-top: 1rem;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border: 0;
+        border-radius: 0.5rem;
+        padding: 0.55rem 1rem;
+        font-size: 0.75rem;
+        font-weight: 600;
+        cursor: pointer;
+        background: #ea580c;
+        color: #ffffff;
+      }
+    </style>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -52,7 +160,62 @@
     />
   </head>
   <body class="bg-zinc-100 text-zinc-900 dark:bg-[#0B0B0E] dark:text-zinc-100 antialiased selection:bg-orange-500/30 selection:text-orange-950 dark:selection:text-orange-100">
-    <div id="root"></div>
+    <div id="root">
+      <div id="ss-boot-loader" role="status" aria-live="polite">
+        <div class="ss-boot-card">
+          <div class="ss-boot-logo-wrap">
+            <img
+              src="/favicon.svg"
+              alt="StudySprint"
+              width="40"
+              height="40"
+              style="border-radius:8px;display:block;"
+            />
+          </div>
+          <h1 class="ss-boot-title">StudySprint</h1>
+          <p class="ss-boot-sub">Plan Smarter. Study Better. Achieve More.</p>
+          <div class="ss-boot-track" aria-hidden="true">
+            <div class="ss-boot-bar"></div>
+          </div>
+          <p id="ss-boot-status" class="ss-boot-status">Loading StudySprint workspace…</p>
+          <div id="ss-boot-fallback" hidden>
+            <button
+              type="button"
+              class="ss-boot-retry"
+              onclick="window.location.reload()"
+            >
+              Reload StudySprint
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script>
+      (function () {
+        function showFallback(msg) {
+          if (window.__ssBootMounted) return;
+          var statusEl = document.getElementById('ss-boot-status');
+          var fallbackEl = document.getElementById('ss-boot-fallback');
+          if (statusEl && msg) statusEl.textContent = msg;
+          if (fallbackEl) fallbackEl.hidden = false;
+        }
+        window.addEventListener('error', function (evt) {
+          if (!window.__ssBootMounted && evt && evt.message) {
+            showFallback('Still loading workspace… tap below if it takes too long.');
+          }
+        });
+        window.addEventListener('unhandledrejection', function () {
+          if (!window.__ssBootMounted) {
+            showFallback('Taking longer than expected to load workspace.');
+          }
+        });
+        window.setTimeout(function () {
+          if (!window.__ssBootMounted) {
+            showFallback('Connection is slow. Tap Reload if workspace stays on loading.');
+          }
+        }, 12000);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

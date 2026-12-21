@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   Bold,
   Brain,
+  CalendarPlus,
   CheckSquare,
   Code,
   Download,
@@ -65,6 +66,7 @@ interface NotesViewProps {
     chapter: string;
   }) => void;
   onOpenNoteStudyKit?: (note: StudyNote) => void;
+  onScheduleNoteReview?: (note: StudyNote) => void;
   onNavigate: (section: NavSection) => void;
   onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
 }
@@ -95,6 +97,7 @@ export const NotesView: React.FC<NotesViewProps> = ({
   onConvertNoteToQuiz,
   onAnalyzeAttachment,
   onOpenNoteStudyKit,
+  onScheduleNoteReview,
   onNavigate,
   onNotify,
 }) => {
@@ -604,6 +607,18 @@ export const NotesView: React.FC<NotesViewProps> = ({
                     >
                       <Sparkles className="h-3.5 w-3.5" />
                       <span>Study Kit</span>
+                    </button>
+                  )}
+
+                  {onScheduleNoteReview && (
+                    <button
+                      type="button"
+                      onClick={() => onScheduleNoteReview(activeNote)}
+                      title="Schedule a 35-minute spaced review block in Study Planner"
+                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-zinc-300 bg-zinc-50 px-2.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800 whitespace-nowrap"
+                    >
+                      <CalendarPlus className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                      <span className="hidden sm:inline">Plan Review</span>
                     </button>
                   )}
 

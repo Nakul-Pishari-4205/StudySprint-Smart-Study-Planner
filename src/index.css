@@ -18,7 +18,7 @@
     font-family: var(--font-body);
     background-color: #f4f4f6;
     color: #09090b;
-    overflow-x: hidden;
+    overflow-x: clip;
   }
 
   html.dark,
@@ -303,6 +303,150 @@ html.dark .ss-glow-box.ss-scroll-visible:hover {
   animation: ss-check-icon-pop 380ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* Smooth pulsing glow animation for the weekly goal progress ring on session completion */
+@keyframes ss-goal-ring-glow {
+  0% {
+    transform: scale(1);
+    filter: drop-shadow(0 0 0 rgba(20, 184, 166, 0));
+  }
+  20% {
+    transform: scale(1.06);
+    filter: drop-shadow(0 0 14px rgba(20, 184, 166, 0.72))
+      drop-shadow(0 0 26px rgba(249, 115, 22, 0.42));
+  }
+  42% {
+    transform: scale(1);
+    filter: drop-shadow(0 0 6px rgba(99, 102, 241, 0.35))
+      drop-shadow(0 0 12px rgba(20, 184, 166, 0.25));
+  }
+  65% {
+    transform: scale(1.045);
+    filter: drop-shadow(0 0 16px rgba(99, 102, 241, 0.62))
+      drop-shadow(0 0 26px rgba(20, 184, 166, 0.45));
+  }
+  100% {
+    transform: scale(1);
+    filter: drop-shadow(0 0 0 rgba(20, 184, 166, 0));
+  }
+}
+
+@keyframes ss-goal-ring-glow-achieved {
+  0% {
+    transform: scale(1);
+    filter: drop-shadow(0 0 4px rgba(16, 185, 129, 0.28));
+  }
+  22% {
+    transform: scale(1.07);
+    filter: drop-shadow(0 0 18px rgba(16, 185, 129, 0.82))
+      drop-shadow(0 0 30px rgba(52, 211, 153, 0.5));
+  }
+  44% {
+    transform: scale(1);
+    filter: drop-shadow(0 0 8px rgba(16, 185, 129, 0.38));
+  }
+  68% {
+    transform: scale(1.05);
+    filter: drop-shadow(0 0 16px rgba(52, 211, 153, 0.72))
+      drop-shadow(0 0 28px rgba(16, 185, 129, 0.44));
+  }
+  100% {
+    transform: scale(1);
+    filter: drop-shadow(0 0 4px rgba(16, 185, 129, 0.28));
+  }
+}
+
+@keyframes ss-goal-ring-ambient-achieved {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 5px rgba(16, 185, 129, 0.26));
+  }
+  50% {
+    filter: drop-shadow(0 0 11px rgba(16, 185, 129, 0.45))
+      drop-shadow(0 0 18px rgba(52, 211, 153, 0.22));
+  }
+}
+
+@keyframes ss-goal-ring-aura {
+  0% {
+    opacity: 0.72;
+    transform: scale(0.92);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.42);
+  }
+}
+
+@keyframes ss-goal-pct-pop {
+  0% {
+    transform: scale(1);
+  }
+  25% {
+    transform: scale(1.12);
+  }
+  52% {
+    transform: scale(0.98);
+  }
+  74% {
+    transform: scale(1.06);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes ss-goal-bar-glow {
+  0% {
+    box-shadow: 0 0 0 0 rgba(20, 184, 166, 0);
+  }
+  25% {
+    box-shadow:
+      0 0 16px 2px rgba(20, 184, 166, 0.58),
+      0 0 24px 4px rgba(249, 115, 22, 0.3);
+  }
+  50% {
+    box-shadow:
+      0 0 8px 1px rgba(99, 102, 241, 0.32),
+      0 0 12px 2px rgba(20, 184, 166, 0.2);
+  }
+  72% {
+    box-shadow:
+      0 0 16px 2px rgba(99, 102, 241, 0.5),
+      0 0 22px 4px rgba(20, 184, 166, 0.32);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(20, 184, 166, 0);
+  }
+}
+
+.ss-goal-ring-glow {
+  animation: ss-goal-ring-glow 2.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ss-goal-ring-glow-achieved {
+  animation: ss-goal-ring-glow-achieved 2.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ss-goal-ring-ambient-achieved {
+  animation: ss-goal-ring-ambient-achieved 3.6s ease-in-out infinite;
+}
+
+.ss-goal-ring-aura {
+  animation: ss-goal-ring-aura 1.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.ss-goal-ring-aura-delayed {
+  animation: ss-goal-ring-aura 1.55s cubic-bezier(0.22, 1, 0.36, 1) 420ms forwards;
+}
+
+.ss-goal-pct-pop {
+  animation: ss-goal-pct-pop 1.8s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ss-goal-bar-glow {
+  animation: ss-goal-bar-glow 2.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 /* Smooth scroll-reveal & above-the-fold motion */
 @keyframes ss-card-enter {
   from {
@@ -322,31 +466,23 @@ html.dark .ss-glow-box.ss-scroll-visible:hover {
 @keyframes ss-view-enter {
   from {
     opacity: 0;
-    transform: translate3d(-10px, 4px, 0);
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
   }
 }
 
 .ss-view-enter {
-  animation: ss-view-enter 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: ss-view-enter 200ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.ss-scroll-pending {
-  opacity: 0;
-  transform: translate3d(0, 26px, 0) scale(0.975);
-  will-change: transform, opacity;
-}
-
+.ss-scroll-pending,
 .ss-scroll-visible {
   opacity: 1;
-  transform: translate3d(0, 0, 0) scale(1);
+  transform: none;
   transition:
-    opacity 560ms cubic-bezier(0.16, 1, 0.3, 1),
-    transform 260ms cubic-bezier(0.16, 1, 0.3, 1),
-    box-shadow 260ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 240ms cubic-bezier(0.16, 1, 0.3, 1),
     border-color 220ms ease;
 }
 

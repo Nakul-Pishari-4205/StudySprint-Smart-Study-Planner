@@ -26,6 +26,9 @@ import { AMBIENT_SOUND_OPTIONS } from '../utils/ambientAudio';
 import { AMBIENT_MIX_PRESETS, AmbientMixPreset } from '../hooks/useAmbientSound';
 import { getLocalDateString } from '../utils/dateUtils';
 import { CONFIDENCE_LABELS } from '../utils/analytics';
+import { LofiBeatsState } from '../hooks/useLofiBeats';
+import { LofiTrackId } from '../utils/lofiBeatsEngine';
+import { LofiBeatsWidget } from './LofiBeatsWidget';
 
 const DISTRACTION_OPTIONS = [
   'Phone',
@@ -56,6 +59,14 @@ interface ZenFocusModalProps {
   onChangeAmbientVolume: (vol: number) => void;
   onSetChannelVolume: (sound: AmbientSoundType, vol: number) => void;
   onApplyMixPreset: (preset: AmbientMixPreset) => void;
+  lofiBeats?: LofiBeatsState;
+  onToggleLofiPlay?: () => void;
+  onSelectLofiTrack?: (trackId: LofiTrackId, autoPlayIfPaused?: boolean) => void;
+  onNextLofiTrack?: () => void;
+  onPrevLofiTrack?: () => void;
+  onChangeLofiVolume?: (volume: number) => void;
+  onToggleLofiMute?: () => void;
+  onToggleLofiSyncWithTimer?: () => void;
   onLogFocusSession: (input: StudySessionInput) => void;
 }
 
@@ -80,6 +91,14 @@ export const ZenFocusModal: React.FC<ZenFocusModalProps> = ({
   onChangeAmbientVolume,
   onSetChannelVolume,
   onApplyMixPreset,
+  lofiBeats,
+  onToggleLofiPlay,
+  onSelectLofiTrack,
+  onNextLofiTrack,
+  onPrevLofiTrack,
+  onChangeLofiVolume,
+  onToggleLofiMute,
+  onToggleLofiSyncWithTimer,
   onLogFocusSession,
 }) => {
   const [selectedDistractions, setSelectedDistractions] = useState<string[]>([]);
@@ -493,9 +512,30 @@ export const ZenFocusModal: React.FC<ZenFocusModalProps> = ({
           </div>
         </section>
 
-        {/* Right Side Multi-Channel Ambient Sound Mixer */}
+        {/* Right Side Lo-Fi Beats Player & Multi-Channel Ambient Sound Mixer */}
         {showMixer && (
-          <aside className="lg:col-span-5">
+          <aside className="space-y-4 lg:col-span-5">
+            {lofiBeats &&
+              onToggleLofiPlay &&
+              onSelectLofiTrack &&
+              onNextLofiTrack &&
+              onPrevLofiTrack &&
+              onChangeLofiVolume &&
+              onToggleLofiMute &&
+              onToggleLofiSyncWithTimer && (
+                <LofiBeatsWidget
+                  variant="zen"
+                  lofiBeats={lofiBeats}
+                  onTogglePlay={onToggleLofiPlay}
+                  onSelectTrack={onSelectLofiTrack}
+                  onNextTrack={onNextLofiTrack}
+                  onPrevTrack={onPrevLofiTrack}
+                  onChangeVolume={onChangeLofiVolume}
+                  onToggleMute={onToggleLofiMute}
+                  onToggleSyncWithTimer={onToggleLofiSyncWithTimer}
+                />
+              )}
+
             <div className="rounded-2xl border border-white/10 bg-zinc-900/70 p-5 backdrop-blur-md">
               <div className="mb-4 flex items-center justify-between gap-2">
                 <div>

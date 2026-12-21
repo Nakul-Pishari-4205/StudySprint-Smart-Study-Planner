@@ -6,6 +6,7 @@ import {
   Brain,
   CalendarClock,
   CheckSquare,
+  Disc3,
   Download,
   FileText,
   Globe,
@@ -13,6 +14,7 @@ import {
   Layers,
   LayoutDashboard,
   ListChecks,
+  Maximize2,
   Moon,
   Plus,
   Search,
@@ -39,6 +41,10 @@ interface CommandPaletteProps {
   onOpenNewSession: () => void;
   onStartMockExam: () => void;
   onExportWeeklyPdf: () => void;
+  onExportCalendarIcs?: () => void;
+  onToggleTimerRunning?: () => void;
+  onToggleLofiPlay?: () => void;
+  onOpenZenFocus?: () => void;
   onToggleTheme: () => void;
   onSelectNote: (noteId: string) => void;
   subjects: AcademicSubject[];
@@ -66,6 +72,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onOpenNewSession,
   onStartMockExam,
   onExportWeeklyPdf,
+  onExportCalendarIcs,
+  onToggleTimerRunning,
+  onToggleLofiPlay,
+  onOpenZenFocus,
   onToggleTheme,
   onSelectNote,
   subjects,
@@ -99,10 +109,46 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         id: 'act-log',
         group: 'Quick Actions',
         title: 'Log Study Session',
-        subtitle: 'Record completed study minutes & confidence',
+        subtitle: 'Record completed study minutes & confidence (Alt+N)',
         icon: Plus,
         action: closeAnd(onOpenNewSession),
       },
+      ...(onToggleTimerRunning
+        ? [
+            {
+              id: 'act-toggle-timer',
+              group: 'Quick Actions',
+              title: 'Start / Pause Focus Timer',
+              subtitle: 'Toggle active Pomodoro countdown anywhere (Alt+P)',
+              icon: Timer,
+              action: closeAnd(onToggleTimerRunning),
+            },
+          ]
+        : []),
+      ...(onToggleLofiPlay
+        ? [
+            {
+              id: 'act-toggle-lofi',
+              group: 'Quick Actions',
+              title: 'Play / Pause Lo-Fi Beats',
+              subtitle: 'Toggle built-in offline study beats player (Alt+M)',
+              icon: Disc3,
+              action: closeAnd(onToggleLofiPlay),
+            },
+          ]
+        : []),
+      ...(onOpenZenFocus
+        ? [
+            {
+              id: 'act-zen-mode',
+              group: 'Quick Actions',
+              title: 'Toggle Zen Focus Mode',
+              subtitle: 'Open distraction-free timer & beats room (Alt+Z)',
+              icon: Maximize2,
+              action: closeAnd(onOpenZenFocus),
+            },
+          ]
+        : []),
       {
         id: 'act-mock',
         group: 'Quick Actions',
@@ -135,6 +181,18 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         icon: Download,
         action: closeAnd(onExportWeeklyPdf),
       },
+      ...(onExportCalendarIcs
+        ? [
+            {
+              id: 'act-ics',
+              group: 'Quick Actions',
+              title: 'Export Study Schedule & Exams (.ics)',
+              subtitle: 'Download calendar file for Google, Apple & Outlook',
+              icon: CalendarClock,
+              action: closeAnd(onExportCalendarIcs),
+            },
+          ]
+        : []),
       {
         id: 'act-theme',
         group: 'Quick Actions',
@@ -238,8 +296,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     onClose,
     onNavigate,
     onOpenNewSession,
+    onToggleTimerRunning,
+    onToggleLofiPlay,
+    onOpenZenFocus,
     onStartMockExam,
     onExportWeeklyPdf,
+    onExportCalendarIcs,
     onToggleTheme,
     onSelectNote,
     subjects,
@@ -361,8 +423,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           )}
         </div>
 
-        <div className="flex items-center justify-between border-t border-zinc-200 px-4 py-2 text-[11px] text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
-          <span>Use ↑ ↓ to navigate, Enter to open</span>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200 px-4 py-2 text-[11px] text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
+          <span>↑ ↓ navigate · Enter open · Alt+P Timer · Alt+M Beats · Alt+Z Zen · Alt+N Log</span>
           <span>Ctrl+K / ⌘K anywhere</span>
         </div>
       </div>

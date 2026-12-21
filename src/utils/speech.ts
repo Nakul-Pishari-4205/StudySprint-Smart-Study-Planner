@@ -1,43 +1,54 @@
 export function isSpeechSupported(): boolean {
-  return (
-    typeof window !== 'undefined' &&
-    'speechSynthesis' in window &&
-    typeof window.SpeechSynthesisUtterance !== 'undefined'
-  );
+  return typeof window !== 'undefined' && 'speechSynthesis' in window;
+}
+
+export function speakText(
+  text: string,
+  onEndOrOptions?: (() => void) | {
+    rate?: number;
+    pitch?: number;
+    onEnd?: () => void;
+    onError?: () => void;
+  }
+): void {
+  if (!isSpeechSupported()) {
+    if (typeof onEndOrOptions === 'object' && onEndOrOptions?.onError) {
+      onEndOrOptions.onError();
+    }
+    return;
+  }
+  try {
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    let onEndCallback: (() => void) | undefined;
+    let onErrorCallback: (() => void) | undefined;
+
+    if (typeof onEndOrOptions === 'function') {
+      onEndCallback = onEndOrOptions;
+    } else if (onEndOrOptions && typeof onEndOrOptions === 'object') {
+      utterance.rate = onEndOrOptions.rate ?? 1.0;
+      utterance.pitch = onEndOrOptions.pitch ?? 1.0;
+      onEndCallback = onEndOrOptions.onEnd;
+      onErrorCallback = onEndOrOptions.onError;
+    }
+
+    if (onEndCallback) {
+      utterance.onend = () => onEndCallback?.();
+    }
+    if (onErrorCallback) {
+      utterance.onerror = () => onErrorCallback?.();
+    }
+    window.speechSynthesis.speak(utterance);
+  } catch {
+    if (typeof onEndOrOptions === 'object' && onEndOrOptions?.onError) {
+      onEndOrOptions.onError();
+    }
+  }
 }
 
 export function stopSpeaking(): void {
   if (!isSpeechSupported()) return;
   try {
     window.speechSynthesis.cancel();
-  } catch {
-    // Ignore browser speech synthesis cancellation edge cases
-  }
-}
-
-export function speakText(
-  rawText: string,
-  onEnd?: () => void
-): boolean {
-  if (!isSpeechSupported()) return false;
-  const clean = rawText
-    .replace(/```[\s\S]*?```/g, ' code snippet ')
-    .replace(/[#*_`>~]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (!clean) return false;
-
-  stopSpeaking();
-  try {
-    const utterance = new window.SpeechSynthesisUtterance(clean.slice(0, 3500));
-    utterance.rate = 0.98;
-    utterance.pitch = 1.0;
-    utterance.onend = () => onEnd?.();
-    utterance.onerror = () => onEnd?.();
-    window.speechSynthesis.speak(utterance);
-    return true;
-  } catch {
-    onEnd?.();
-    return false;
-  }
+  } catch {}
 }

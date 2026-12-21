@@ -25,22 +25,26 @@ const TERMS_SECTIONS: Array<{
 }> = [
   {
     title: '1. Local-First Privacy & Optional Google Account Sync',
-    body: 'StudySprint works seamlessly both online and offline inside your browser. Guest Mode stores your study records locally in IndexedDB and LocalStorage with no login required. If you choose to sign in with Google, your text study data is stored privately under your own account so you can access it across devices, while binary PDF and image attachments stay local on your device.',
+    body: 'StudySprint works seamlessly both online and offline inside your browser. Guest Mode stores your study sessions, Quick-Notes Scratchpad drafts, mini Pomodoro preferences, and settings locally in IndexedDB and LocalStorage with no login required. If you choose to sign in with Google, your text study data—including saved notes and session reflections—syncs privately under your account across devices, while binary document attachments and un-saved scratchpad drafts remain local to your browser.',
   },
   {
     title: '2. Academic Integrity & Self-Reported Metrics',
-    body: 'All study durations, subject breakdowns, streaks, and confidence ratings (1–5) are self-reported by you to guide revision planning. StudySprint provides analytics and coach insights strictly as an educational planning aid.',
+    body: 'All study durations, subject breakdowns, streaks, peak focus hour analytics, reflection notes, and confidence ratings (1–5) are self-reported by you to guide revision planning. StudySprint provides analytics and coach insights strictly as an educational planning aid.',
   },
   {
     title: '3. Backup & Data Responsibility',
-    body: 'Because records live in your browser storage, clearing site data or switching browsers will remove local entries unless exported. Use the JSON or CSV export options in Settings regularly to preserve a portable backup.',
+    body: 'Because records and scratchpad drafts live in your browser storage, clearing site data or switching browsers will remove local entries unless exported or saved to your synced account. Save important Quick-Notes Scratchpad entries to your Notes library and use the JSON or CSV export options in Settings regularly to preserve a portable backup.',
   },
   {
-    title: '4. Offline Audio & Visual Experience',
+    title: '4. Document Uploads & AI-Assisted Features',
+    body: 'The Document Study Hub supports commonly used student formats—including PDF, Word, Excel, PowerPoint, TXT, Markdown, HTML, CSV, and images. When you use online AI features (such as document analysis, study briefings, or the weekly AI insights report), relevant extracted text or anonymized study summaries are sent over HTTPS solely to generate your requested output. Always verify AI-generated summaries, quizzes, and explanations against your official course materials.',
+  },
+  {
+    title: '5. Offline Audio & Visual Experience',
     body: 'Built-in ambient soundscapes (Rain, Cafe, White Noise, Forest, Fireplace, Ocean) are synthesized locally via Web Audio API without external streaming. Visual themes respect your System Default setting or your explicit Dark or Light override.',
   },
   {
-    title: '5. Attribution & Licensing',
+    title: '6. Attribution & Licensing',
     body: 'StudySprint — Smart Study Planner (Developed by Pishari Nakul, © 2026 StudySprint). Provided as-is for personal educational productivity.',
   },
 ];

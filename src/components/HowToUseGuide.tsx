@@ -19,6 +19,7 @@ interface HowToUseGuideProps {
   onToggleExpanded: () => void;
   onNavigate: (section: NavSection) => void;
   onJumpToPomodoro: () => void;
+  onJumpToScratchpad?: () => void;
 }
 
 interface GuideStep {
@@ -35,13 +36,14 @@ export const HowToUseGuide: React.FC<HowToUseGuideProps> = ({
   onToggleExpanded,
   onNavigate,
   onJumpToPomodoro,
+  onJumpToScratchpad,
 }) => {
   const steps: GuideStep[] = [
     {
       number: '01.',
-      title: 'Start a Sprint & Log in One Click',
+      title: 'Run Focus Sprints & Capture Reflections',
       summary:
-        'Use the Quick-Start Pomodoro timer above to select your subject, pick a duration, play ambient sound, and save completed minutes directly to your daily streak and XP.',
+        'Use the customizable mini Pomodoro timer to pick your subject, duration, and theme, play ambient sound, and log sessions with a confidence rating and quick reflection note right after finishing.',
       actionLabel: 'Use Pomodoro',
       icon: Timer,
       onAction: onJumpToPomodoro,
@@ -50,19 +52,19 @@ export const HowToUseGuide: React.FC<HowToUseGuideProps> = ({
       number: '02.',
       title: 'Build Daily & Weekly Study Blocks',
       summary:
-        'Schedule focused time blocks in the Study Planner, switch between daily/weekly/monthly views, and auto-reschedule missed blocks with one click.',
+        'Schedule focused time blocks in the Study Planner, switch between daily/weekly/monthly views, complete tasks with instant progress feedback, and auto-reschedule missed blocks.',
       actionLabel: 'Open Planner',
       icon: CalendarRange,
       onAction: () => onNavigate('planner'),
     },
     {
       number: '03.',
-      title: 'Organize Notes, PDFs & Syllabus',
+      title: 'Jot Lecture Scratchpads & Study Documents',
       summary:
-        'Keep chapter notes, PDF uploads, and exam countdowns linked per subject so your revision priorities stay tied to upcoming test dates.',
-      actionLabel: 'Notes & PDFs',
+        'Capture immediate lecture thoughts in the autosaved Dashboard Quick-Notes Scratchpad and save them to Notes in one click. Upload PDF, Word, Excel, PowerPoint, TXT, Markdown, HTML, CSV, and images in the Document Study Hub.',
+      actionLabel: 'Scratchpad',
       icon: FileText,
-      onAction: () => onNavigate('notes'),
+      onAction: onJumpToScratchpad ?? (() => onNavigate('notes')),
     },
     {
       number: '04.',
@@ -75,21 +77,21 @@ export const HowToUseGuide: React.FC<HowToUseGuideProps> = ({
     },
     {
       number: '05.',
-      title: 'Generate Briefings, Maps & Oral Drills',
+      title: 'AI Insights, Briefings & Study Tools',
       summary:
-        'Open the AI Study Assistant to turn notes into formula cheat sheets, interactive concept maps, daily weak-topic briefings, or voice oral exams.',
+        'Review your weekly AI Study Insights report on the Dashboard or Smart Insights, and use the AI Assistant to build cheat sheets, concept maps, weak-topic briefings, or voice oral drills.',
       actionLabel: 'AI Assistant',
       icon: Sparkles,
       onAction: () => onNavigate('ai-assistant'),
     },
     {
       number: '06.',
-      title: 'Track Readiness, XP & Cloud Sync',
+      title: 'Analyze Peak Hours, Goals & Sync',
       summary:
-        'Monitor projected grades, GPA targets, streak freezes, and shareable milestone cards in Readiness & XP, and sign in with Google for live multi-device sync.',
-      actionLabel: 'Readiness & XP',
+        'Explore the Peak Focus Hours Deep-Dive in Analytics (heatmap and 24-hour weekday vs weekend curves), filter sessions by clicking subject badges, watch your weekly goal ring glow on completion, and sync via Google.',
+      actionLabel: 'Open Analytics',
       icon: Award,
-      onAction: () => onNavigate('readiness'),
+      onAction: () => onNavigate('analytics'),
     },
   ];
 

@@ -1,21 +1,16 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowRight,
   Bell,
   BellRing,
-  Brain,
   CalendarClock,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  Compass,
   Edit3,
-  FileSearch,
-  FileText,
   Flame,
   HelpCircle,
-  Layers,
   Lightbulb,
   Loader2,
   LogIn,
@@ -28,9 +23,12 @@ import {
   UserCircle2,
   Wifi,
   WifiOff,
+  X,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import type { CloudSyncStatus } from '../services/cloudSync';
+import type { LofiBeatsState } from '../hooks/useLofiBeats';
+import type { LofiTrackId } from '../utils/lofiBeatsEngine';
 import {
   AmbientSoundState,
   AmbientSoundType,
@@ -44,6 +42,7 @@ import {
   PlannedStudyBlock,
   StreakMilestone,
   StudyMilestone,
+  StudyNoteInput,
   StudySession,
   StudySessionInput,
   StudyTask,
@@ -66,14 +65,17 @@ import {
 import { DailyStreakWidget } from '../components/DailyStreakWidget';
 import { DashboardQuickPomodoro } from '../components/DashboardQuickPomodoro';
 import { HowToUseGuide } from '../components/HowToUseGuide';
+import { QuickNotesScratchpad } from '../components/QuickNotesScratchpad';
 import { StatCards } from '../components/StatCards';
 import { StreakCalendar30Days } from '../components/StreakCalendar30Days';
 import { StudyMilestones } from '../components/StudyMilestones';
 import { StudyTasksWidget } from '../components/StudyTasksWidget';
 import { SubjectBadge } from '../components/SubjectBadge';
 import { SubjectChart } from '../components/SubjectChart';
+import { TodayFocusCommandBar } from '../components/TodayFocusCommandBar';
 import { TodayPlannerCard } from '../components/TodayPlannerCard';
 import { WeeklyAiInsightsWidget } from '../components/WeeklyAiInsightsWidget';
+import { WeeklyGoalProgressRing } from '../components/WeeklyGoalProgressRing';
 
 interface DashboardViewProps {
   analytics: DashboardAnalytics;
@@ -87,8 +89,20 @@ interface DashboardViewProps {
   ambientSound: AmbientSoundState;
   isDark: boolean;
   subjectPreferences: SubjectPreferencesMap;
+  lofiBeats?: LofiBeatsState;
+  onToggleLofiPlay?: () => void;
+  onSelectLofiTrack?: (
+    trackId: LofiTrackId,
+    autoPlayIfPaused?: boolean
+  ) => void;
+  onNextLofiTrack?: () => void;
+  onPrevLofiTrack?: () => void;
+  onChangeLofiVolume?: (volume: number) => void;
+  onToggleLofiMute?: () => void;
+  onToggleLofiSyncWithTimer?: () => void;
   hasSampleData: boolean;
   streakPulseActive: boolean;
+  goalRingPulseActive?: boolean;
   celebratedMilestone: StudyMilestone | null;
   celebratedStreakMilestone: StreakMilestone | null;
   onSelectCelebration: (milestone: StudyMilestone) => void;
@@ -117,6 +131,7 @@ interface DashboardViewProps {
   onToggleTask: (id: string) => void;
   onDeleteTask: (id: string) => void;
   onClearCompletedTasks: () => void;
+  onSaveQuickNote?: (input: StudyNoteInput) => void;
   onUpdateGoalHours: (newGoalHours: number) => void;
   onUpdateCompletionTarget: (newTargetPercent: number) => void;
   onSetSubjectSessionGoal: (subject: string, targetSessions: number) => void;
@@ -156,6 +171,7 @@ interface DashboardViewProps {
   onSignInGoogle?: () => void;
   onUploadGuestData?: () => void;
   onForceSyncNow?: () => void;
+  onStartPriorityTimer?: (subject: string, minutes?: number) => void;
   dashboardWidgets?: DashboardWidgetPrefs;
 }
 
@@ -171,8 +187,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   ambientSound,
   isDark,
   subjectPreferences,
+  lofiBeats,
+  onToggleLofiPlay,
+  onSelectLofiTrack,
+  onNextLofiTrack,
+  onPrevLofiTrack,
+  onChangeLofiVolume,
+  onToggleLofiMute,
+  onToggleLofiSyncWithTimer,
   hasSampleData,
   streakPulseActive,
+  goalRingPulseActive = false,
   celebratedMilestone,
   celebratedStreakMilestone,
   onSelectCelebration,
@@ -198,6 +223,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onToggleTask,
   onDeleteTask,
   onClearCompletedTasks,
+  onSaveQuickNote,
   onUpdateGoalHours,
   onUpdateCompletionTarget,
   onSetSubjectSessionGoal,
@@ -225,6 +251,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onSignInGoogle,
   onUploadGuestData,
   onForceSyncNow,
+  onStartPriorityTimer,
   dashboardWidgets,
 }) => {
   const showQuickPomodoro = dashboardWidgets?.showQuickPomodoro !== false;
@@ -236,7 +263,26 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const currentDateLabel = formatCurrentHeaderDate();
   const todayStr = getLocalDateString();
   const cappedProgress = Math.min(100, analytics.goalCompletionPercent);
-  const recentSessions = sessions.slice(0, 5);
+  const [recentSubjectFilter, setRecentSubjectFilter] = useState<string>('ALL');
+
+  const toggleRecentSubjectFilter = (subject: string) => {
+    setRecentSubjectFilter((prev) => (prev === subject ? 'ALL' : subject));
+  };
+
+  useEffect(() => {
+    if (
+      recentSubjectFilter !== 'ALL' &&
+      !sessions.some((s) => s.subject === recentSubjectFilter)
+    ) {
+      setRecentSubjectFilter('ALL');
+    }
+  }, [recentSubjectFilter, sessions]);
+
+  const matchingRecentSessions =
+    recentSubjectFilter === 'ALL'
+      ? sessions
+      : sessions.filter((s) => s.subject === recentSubjectFilter);
+  const recentSessions = matchingRecentSessions.slice(0, 5);
 
   const upcomingExams = exams
     .filter((exam) => daysBetweenLocalDates(todayStr, exam.date) >= 0)
@@ -248,10 +294,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [examsExpanded, setExamsExpanded] = useState<boolean>(() =>
     upcomingExams.some((e) => daysBetweenLocalDates(todayStr, e.date) <= 14)
   );
-  const [coachExpanded, setCoachExpanded] = useState<boolean>(false);
   const [howToUseExpanded, setHowToUseExpanded] = useState<boolean>(
     () => sessions.filter((s) => !s.isSample).length === 0
   );
+  const [goalPulseActive, setGoalPulseActive] = useState(false);
+  const prevWeeklyMinutesRef = useRef(analytics.totalMinutesLast7Days);
+
+  useEffect(() => {
+    if (analytics.totalMinutesLast7Days > prevWeeklyMinutesRef.current) {
+      setGoalPulseActive(true);
+      const timer = window.setTimeout(() => setGoalPulseActive(false), 2350);
+      prevWeeklyMinutesRef.current = analytics.totalMinutesLast7Days;
+      return () => window.clearTimeout(timer);
+    }
+    prevWeeklyMinutesRef.current = analytics.totalMinutesLast7Days;
+    return undefined;
+  }, [analytics.totalMinutesLast7Days]);
 
   const scrollToElement = (elementId: string) => {
     window.setTimeout(() => {
@@ -429,54 +487,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
           <button
             type="button"
-            onClick={() => onNavigate('notes')}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-xs font-semibold text-zinc-800 transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 dark:border-zinc-700/90 dark:bg-[#141418] dark:text-zinc-200 dark:hover:bg-zinc-800 whitespace-nowrap"
-          >
-            <FileText className="h-3.5 w-3.5 shrink-0 text-teal-600 dark:text-teal-400" />
-            <span>
-              Notes{notesCount > 0 ? ` · ${notesCount}` : ''}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigate('pdf-study')}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-xs font-semibold text-zinc-800 transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:border-zinc-700/90 dark:bg-[#141418] dark:text-zinc-200 dark:hover:bg-zinc-800 whitespace-nowrap"
-          >
-            <FileSearch className="h-3.5 w-3.5 shrink-0 text-indigo-600 dark:text-indigo-400" />
-            <span>PDF Hub</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigate('flashcards')}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-teal-500/40 bg-teal-500/10 px-3 py-2 text-xs font-semibold text-teal-800 transition-colors hover:bg-teal-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 dark:text-teal-300 whitespace-nowrap"
-          >
-            <Layers className="h-3.5 w-3.5 shrink-0" />
-            <span>
-              Flashcards
-              {dueFlashcardsCount > 0 ? ` · ${dueFlashcardsCount} Due` : ''}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigate('quiz')}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/10 px-3 py-2 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-indigo-300 whitespace-nowrap"
-          >
-            <Brain className="h-3.5 w-3.5 shrink-0" />
-            <span>
-              Quiz Studio
-              {quizAnalytics && quizAnalytics.weakTopics.length > 0
-                ? ` · ${quizAnalytics.weakTopics.length} Weak`
-                : quizAnalytics && quizAnalytics.overallAccuracyPercent !== null
-                  ? ` · ${quizAnalytics.overallAccuracyPercent}%`
-                  : ''}
-            </span>
-          </button>
-
-          <button
-            type="button"
             onClick={handleOpenHowToUse}
             className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-xs font-medium text-zinc-800 transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 dark:border-zinc-700/90 dark:bg-[#141418] dark:text-zinc-200 dark:hover:bg-zinc-800 whitespace-nowrap"
           >
@@ -502,6 +512,31 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Today's Smart Priority Launcher + Unified Quick-Capture Bar */}
+      <TodayFocusCommandBar
+        availableSubjects={availableSubjects}
+        exams={exams}
+        tasks={tasks}
+        dueFlashcardsCount={dueFlashcardsCount}
+        notesCount={notesCount}
+        quizAnalytics={quizAnalytics}
+        weakestSubject={analytics.weakestSubject}
+        onStartFocusTimer={(subj, mins = 25) => {
+          if (onStartPriorityTimer) {
+            onStartPriorityTimer(subj, mins);
+          } else {
+            onChangeTimerSubject(subj);
+            if (!focusTimer.isRunning) {
+              onToggleTimerRunning();
+            }
+          }
+        }}
+        onAddTask={onAddTask}
+        onSaveQuickNote={onSaveQuickNote}
+        onQuickLogSession={(input) => onQuickLogPomodoroSession(input)}
+        onNavigate={onNavigate}
+      />
 
       {/* 4 KPI Stat Cards (3 editable targets + read-only average confidence) */}
       <StatCards
@@ -534,6 +569,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               onToggleAutoCycleBreaks={onToggleAutoCycleBreaks}
               onSelectAmbientSound={onSelectAmbientSound}
               onToggleAmbientSound={onToggleAmbientSound}
+              lofiBeats={lofiBeats}
+              onToggleLofiPlay={onToggleLofiPlay}
+              onSelectLofiTrack={onSelectLofiTrack}
+              onNextLofiTrack={onNextLofiTrack}
+              onPrevLofiTrack={onPrevLofiTrack}
+              onChangeLofiVolume={onChangeLofiVolume}
+              onToggleLofiMute={onToggleLofiMute}
+              onToggleLofiSyncWithTimer={onToggleLofiSyncWithTimer}
               onQuickLogSession={onQuickLogPomodoroSession}
               onOpenZenFocus={onOpenZenFocus}
               onNavigate={onNavigate}
@@ -615,38 +658,48 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
 
-        <div className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-4">
-          <div>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Weekly Target
-            </p>
-            <p className="mt-1 font-mono-tabular text-lg font-semibold text-zinc-900 dark:text-zinc-100">
-              {formatHoursClean(analytics.weeklyGoalHours)} hrs
-            </p>
-          </div>
-          <div>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Completed
-            </p>
-            <p className="mt-1 font-mono-tabular text-lg font-semibold text-orange-600 dark:text-orange-400">
-              {formatHoursClean(analytics.totalHoursLast7Days)} hrs
-            </p>
-          </div>
-          <div>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Remaining
-            </p>
-            <p className="mt-1 font-mono-tabular text-lg font-semibold text-zinc-900 dark:text-zinc-100">
-              {formatHoursClean(analytics.remainingGoalHours)} hrs
-            </p>
-          </div>
-          <div>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Completion (Target {analytics.weeklyGoalCompletionTarget}%)
-            </p>
-            <p className="mt-1 font-mono-tabular text-lg font-semibold text-zinc-900 dark:text-zinc-100">
-              {analytics.goalCompletionPercent.toFixed(1).replace(/\.0$/, '')}%
-            </p>
+        <div className="mt-5 flex flex-col gap-5 sm:flex-row sm:items-center">
+          <WeeklyGoalProgressRing
+            percent={analytics.goalCompletionPercent}
+            totalMinutesLast7Days={analytics.totalMinutesLast7Days}
+            achieved={analytics.goalCompletionTargetReached}
+            size="md"
+            targetPercent={analytics.weeklyGoalCompletionTarget}
+            pulseActive={goalRingPulseActive || goalPulseActive}
+          />
+          <div className="grid flex-1 grid-cols-2 gap-4 sm:grid-cols-4">
+            <div>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                Weekly Target
+              </p>
+              <p className="mt-1 font-mono-tabular text-lg font-semibold text-zinc-900 dark:text-zinc-100">
+                {formatHoursClean(analytics.weeklyGoalHours)} hrs
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                Completed
+              </p>
+              <p className="mt-1 font-mono-tabular text-lg font-semibold text-orange-600 dark:text-orange-400">
+                {formatHoursClean(analytics.totalHoursLast7Days)} hrs
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                Remaining
+              </p>
+              <p className="mt-1 font-mono-tabular text-lg font-semibold text-zinc-900 dark:text-zinc-100">
+                {formatHoursClean(analytics.remainingGoalHours)} hrs
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                Completion (Target {analytics.weeklyGoalCompletionTarget}%)
+              </p>
+              <p className="mt-1 font-mono-tabular text-lg font-semibold text-zinc-900 dark:text-zinc-100">
+                {analytics.goalCompletionPercent.toFixed(1).replace(/\.0$/, '')}%
+              </p>
+            </div>
           </div>
         </div>
 
@@ -657,10 +710,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             aria-valuemin={0}
             aria-valuemax={100}
             aria-label="Weekly study goal completion"
-            className="h-3 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800/90"
+            className={`h-3 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800/90 ${
+              goalRingPulseActive || goalPulseActive ? 'ss-goal-bar-glow' : ''
+            }`}
           >
             <div
-              className={`h-full rounded-full transition-all duration-300 ${
+              className={`h-full rounded-full transition-all duration-700 ease-out ${
                 analytics.goalCompletionTargetReached
                   ? 'bg-emerald-500'
                   : 'bg-gradient-to-r from-indigo-500 via-teal-500 to-orange-500'
@@ -965,129 +1020,37 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </section>
       )}
 
-      {/* Daily Study Checklist Widget */}
-      {showChecklist && (
-        <StudyTasksWidget
-          tasks={tasks}
+      {/* Daily Study Checklist & Quick-Notes Scratchpad */}
+      <div
+        className={`grid grid-cols-1 items-stretch gap-6 ${
+          showChecklist ? 'lg:grid-cols-2' : ''
+        }`}
+      >
+        {showChecklist && (
+          <StudyTasksWidget
+            tasks={tasks}
+            availableSubjects={availableSubjects}
+            subjectPreferences={subjectPreferences}
+            onAddTask={onAddTask}
+            onToggleTask={onToggleTask}
+            onDeleteTask={onDeleteTask}
+            onClearCompletedTasks={onClearCompletedTasks}
+          />
+        )}
+        <QuickNotesScratchpad
           availableSubjects={availableSubjects}
-          subjectPreferences={subjectPreferences}
-          onAddTask={onAddTask}
-          onToggleTask={onToggleTask}
-          onDeleteTask={onDeleteTask}
-          onClearCompletedTasks={onClearCompletedTasks}
+          onSaveToNotes={onSaveQuickNote}
+          onOpenNotes={() => onNavigate('notes')}
         />
-      )}
+      </div>
 
-      {/* Collapsible Smart Study Coach & Revision Reminders Summary */}
-      {(topRevisionReminder || topCoachSuggestion) && (
-        <section
-          aria-labelledby="dashboard-coach-heading"
-          data-box-detail="smart-coach-summary"
-          className="ss-glow-box rounded-xl border border-zinc-200 bg-white p-5 shadow-xs dark:border-zinc-800/90 dark:bg-[#141418] dark:shadow-none sm:p-6"
-        >
-          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-            <div>
-              <div className="flex items-center gap-2">
-                <Compass className="h-4 w-4 text-orange-500 dark:text-orange-400" />
-                <h2
-                  id="dashboard-coach-heading"
-                  className="font-display text-base font-semibold text-zinc-900 dark:text-zinc-100"
-                >
-                  Study Coach &amp; Revision Priorities
-                </h2>
-              </div>
-              {!coachExpanded && (
-                <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">
-                  {topRevisionReminder
-                    ? `Priority: ${topRevisionReminder.subject} — ${topRevisionReminder.message}`
-                    : topCoachSuggestion
-                      ? `${topCoachSuggestion.title}: ${topCoachSuggestion.recommendation}`
-                      : ''}
-                </p>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => onNavigate('insights')}
-                className="inline-flex items-center gap-1 text-xs font-medium text-orange-600 hover:text-orange-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 dark:text-orange-400 dark:hover:text-orange-300 whitespace-nowrap"
-              >
-                <span>Full Coach View</span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setCoachExpanded((prev) => !prev)}
-                aria-expanded={coachExpanded}
-                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 whitespace-nowrap"
-              >
-                <span>{coachExpanded ? 'Hide Details' : 'Show Details'}</span>
-                {coachExpanded ? (
-                  <ChevronUp className="h-3.5 w-3.5" />
-                ) : (
-                  <ChevronDown className="h-3.5 w-3.5" />
-                )}
-              </button>
-            </div>
-          </div>
-
-          {coachExpanded && (
-            <div className="mt-4 grid grid-cols-1 gap-4 border-t border-zinc-200 pt-4 dark:border-zinc-800/80 md:grid-cols-2">
-              {topRevisionReminder && (
-                <div className="flex flex-col justify-between gap-3 rounded-lg border border-zinc-200 bg-zinc-50 p-3.5 dark:border-zinc-800/80 dark:bg-[#0E0E12] sm:flex-row sm:items-start">
-                  <div className="flex items-start gap-2.5">
-                    <BellRing className="mt-0.5 h-4 w-4 shrink-0 text-orange-500 dark:text-orange-400" />
-                    <div>
-                      <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-                        Revision Priority · {topRevisionReminder.subject}
-                      </p>
-                      <p className="mt-1 text-xs leading-relaxed text-zinc-600 dark:text-zinc-300">
-                        {topRevisionReminder.message}
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => onOpenNewSession(topRevisionReminder.subject)}
-                    className="min-h-[38px] shrink-0 self-start rounded-md border border-orange-500/40 bg-orange-500/12 px-3 py-1.5 text-xs font-semibold text-orange-700 hover:bg-orange-500/20 dark:bg-orange-600/15 dark:text-orange-300 sm:self-auto whitespace-nowrap"
-                  >
-                    Revise
-                  </button>
-                </div>
-              )}
-
-              {topCoachSuggestion && (
-                <div
-                  className={`flex items-start justify-between gap-3 rounded-lg border border-zinc-200 bg-zinc-50 p-3.5 dark:border-zinc-800/80 dark:bg-[#0E0E12] ${
-                    !topRevisionReminder ? 'md:col-span-2' : ''
-                  }`}
-                >
-                  <div className="flex items-start gap-2.5">
-                    <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-orange-500 dark:text-orange-400" />
-                    <div>
-                      <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-                        {topCoachSuggestion.title}
-                      </p>
-                      <p className="mt-1 text-xs leading-relaxed text-zinc-600 dark:text-zinc-300">
-                        {topCoachSuggestion.recommendation}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-        </section>
-      )}
-
-      {/* Dashboard Notification Area (Smart Alerts) & Recent Sessions */}
+      {/* Dashboard Notification Area (Unified Study Coach & Smart Alerts) & Recent Sessions */}
       <div
         className={`grid grid-cols-1 gap-6 ${
           showSmartAlerts ? 'lg:grid-cols-2' : ''
         }`}
       >
-        {/* Smart Alerts Notification Area */}
+        {/* Unified Study Coach & Smart Alerts Notification Area */}
         {showSmartAlerts && (
           <section
             aria-labelledby="dashboard-alerts-heading"
@@ -1101,7 +1064,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   id="dashboard-alerts-heading"
                   className="font-display text-base font-semibold text-zinc-900 dark:text-zinc-100"
                 >
-                  Smart Study Alerts
+                  Study Coach &amp; Smart Alerts
                 </h2>
               </div>
               <button
@@ -1115,6 +1078,43 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
 
             <div className="space-y-3">
+              {topRevisionReminder && (
+                <div className="flex flex-col justify-between gap-3 rounded-lg border border-orange-500/35 bg-orange-500/10 p-3.5 sm:flex-row sm:items-start">
+                  <div className="flex items-start gap-2.5">
+                    <BellRing className="mt-0.5 h-4 w-4 shrink-0 text-orange-600 dark:text-orange-400" />
+                    <div>
+                      <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                        Revision Priority · {topRevisionReminder.subject}
+                      </p>
+                      <p className="mt-0.5 text-sm leading-relaxed text-zinc-700 dark:text-zinc-200">
+                        {topRevisionReminder.message}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onOpenNewSession(topRevisionReminder.subject)}
+                    className="min-h-[38px] shrink-0 self-start rounded-md border border-orange-500/40 bg-white px-3 py-1.5 text-xs font-semibold text-orange-700 transition-colors hover:bg-orange-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 dark:bg-[#141418] dark:text-orange-300 dark:hover:bg-orange-500/15 sm:self-auto whitespace-nowrap"
+                  >
+                    Revise
+                  </button>
+                </div>
+              )}
+
+              {topCoachSuggestion && (
+                <div className="flex items-start gap-2.5 rounded-lg border border-zinc-200 bg-zinc-50 p-3.5 dark:border-zinc-800/80 dark:bg-[#0E0E12]">
+                  <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-orange-500 dark:text-orange-400" />
+                  <div>
+                    <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                      Coach Tip · {topCoachSuggestion.title}
+                    </p>
+                    <p className="mt-0.5 text-sm leading-relaxed text-zinc-700 dark:text-zinc-300">
+                      {topCoachSuggestion.recommendation}
+                    </p>
+                  </div>
+                </div>
+              )}
+
               {analytics.alerts.map((alert) => {
                 const isSuccess = alert.type === 'success';
                 const isInactivity = alert.type === 'inactivity';
@@ -1173,13 +1173,28 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           data-box-detail="recent-sessions"
           className="ss-glow-box rounded-xl border border-zinc-200 bg-white p-5 shadow-xs dark:border-zinc-800/90 dark:bg-[#141418] dark:shadow-none sm:p-6"
         >
-          <div className="mb-4 flex items-center justify-between gap-3">
-            <h2
-              id="recent-sessions-heading"
-              className="font-display text-base font-semibold text-zinc-900 dark:text-zinc-100"
-            >
-              Recent Study Sessions
-            </h2>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2
+                id="recent-sessions-heading"
+                className="font-display text-base font-semibold text-zinc-900 dark:text-zinc-100"
+              >
+                Recent Study Sessions
+              </h2>
+              {recentSubjectFilter !== 'ALL' && (
+                <button
+                  type="button"
+                  onClick={() => setRecentSubjectFilter('ALL')}
+                  aria-label={`Clear ${recentSubjectFilter} filter`}
+                  className="inline-flex items-center gap-1 rounded-md border border-orange-500/40 bg-orange-500/10 px-2 py-0.5 text-[11px] font-medium text-orange-700 transition-colors hover:bg-orange-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 dark:border-orange-400/40 dark:bg-orange-500/15 dark:text-orange-300"
+                >
+                  <span>
+                    {recentSubjectFilter} ({matchingRecentSessions.length})
+                  </span>
+                  <X className="h-3 w-3" aria-hidden="true" />
+                </button>
+              )}
+            </div>
             <button
               type="button"
               onClick={() => onNavigate('sessions')}
@@ -1192,20 +1207,38 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
           {recentSessions.length === 0 ? (
             <div className="rounded-lg border border-dashed border-zinc-300 bg-zinc-50 p-6 text-center dark:border-zinc-800 dark:bg-[#0F0F13]">
-              <p className="text-sm font-medium text-zinc-800 dark:text-zinc-300">
-                No saved study sessions
-              </p>
-              <p className="mt-1 text-xs text-zinc-500">
-                Your latest logged sessions will appear here.
-              </p>
-              <button
-                type="button"
-                onClick={() => onOpenNewSession()}
-                className="mt-4 inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-orange-600 px-4 py-2 text-xs font-semibold text-white hover:bg-orange-500"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>Log First Session</span>
-              </button>
+              {recentSubjectFilter !== 'ALL' ? (
+                <>
+                  <p className="text-sm font-medium text-zinc-800 dark:text-zinc-300">
+                    No sessions for {recentSubjectFilter}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setRecentSubjectFilter('ALL')}
+                    className="mt-3 inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3.5 py-1.5 text-xs font-medium text-zinc-800 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-[#141418] dark:text-zinc-200 dark:hover:bg-zinc-800"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Show All Subjects</span>
+                  </button>
+                </>
+              ) : (
+                <>
+                  <p className="text-sm font-medium text-zinc-800 dark:text-zinc-300">
+                    No saved study sessions
+                  </p>
+                  <p className="mt-1 text-xs text-zinc-500">
+                    Your latest logged sessions will appear here.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => onOpenNewSession()}
+                    className="mt-4 inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-orange-600 px-4 py-2 text-xs font-semibold text-white hover:bg-orange-500"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Log First Session</span>
+                  </button>
+                </>
+              )}
             </div>
           ) : (
             <div className="divide-y divide-zinc-200 dark:divide-zinc-800/80">
@@ -1220,6 +1253,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         subject={session.subject}
                         preferences={subjectPreferences}
                         size="sm"
+                        active={recentSubjectFilter === session.subject}
+                        onClick={() =>
+                          toggleRecentSubjectFilter(session.subject)
+                        }
+                        title={
+                          recentSubjectFilter === session.subject
+                            ? `Clear ${session.subject} filter`
+                            : `Filter recent sessions by ${session.subject}`
+                        }
+                        ariaLabel={
+                          recentSubjectFilter === session.subject
+                            ? `Clear ${session.subject} filter`
+                            : `Filter recent sessions by ${session.subject}`
+                        }
                       />
                       {session.topic && (
                         <>
@@ -1292,6 +1339,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         onToggleExpanded={() => setHowToUseExpanded((prev) => !prev)}
         onNavigate={onNavigate}
         onJumpToPomodoro={() => scrollToElement('quick-start-pomodoro')}
+        onJumpToScratchpad={() => scrollToElement('quick-notes-scratchpad')}
       />
     </div>
   );

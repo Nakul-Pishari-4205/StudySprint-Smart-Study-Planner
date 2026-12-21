@@ -36,8 +36,12 @@ import {
   isValidCalendarDate,
 } from '../utils/dateUtils';
 import { AmbientSoundBar } from '../components/AmbientSoundBar';
+import { LofiBeatsWidget } from '../components/LofiBeatsWidget';
 import { SubjectBadge } from '../components/SubjectBadge';
 import { WeeklyActivityCalendar } from '../components/WeeklyActivityCalendar';
+import { WeeklyGoalProgressRing } from '../components/WeeklyGoalProgressRing';
+import { LofiBeatsState } from '../hooks/useLofiBeats';
+import { LofiTrackId } from '../utils/lofiBeatsEngine';
 
 interface GoalsViewProps {
   analytics: DashboardAnalytics;
@@ -45,6 +49,7 @@ interface GoalsViewProps {
   weeklyGoalCompletionTarget: number;
   subjectSessionGoals: Record<string, number>;
   subjectPreferences: SubjectPreferencesMap;
+  goalRingPulseActive?: boolean;
   onUpdateGoal: (newGoalHours: number) => void;
   onUpdateCompletionTarget: (newTargetPercent: number) => void;
   onSetSubjectSessionGoal: (subject: string, targetSessions: number) => void;
@@ -74,6 +79,14 @@ interface GoalsViewProps {
   subjectPomodoroPresets?: Record<string, SubjectPomodoroPreset>;
   onSaveSubjectPomodoroPreset?: (subject: string, preset: SubjectPomodoroPreset) => void;
   onOpenZenFocus?: () => void;
+  lofiBeats?: LofiBeatsState;
+  onToggleLofiPlay?: () => void;
+  onSelectLofiTrack?: (trackId: LofiTrackId, autoPlayIfPaused?: boolean) => void;
+  onNextLofiTrack?: () => void;
+  onPrevLofiTrack?: () => void;
+  onChangeLofiVolume?: (volume: number) => void;
+  onToggleLofiMute?: () => void;
+  onToggleLofiSyncWithTimer?: () => void;
 }
 
 export const GoalsView: React.FC<GoalsViewProps> = ({
@@ -82,6 +95,7 @@ export const GoalsView: React.FC<GoalsViewProps> = ({
   weeklyGoalCompletionTarget,
   subjectSessionGoals,
   subjectPreferences,
+  goalRingPulseActive = false,
   onUpdateGoal,
   onUpdateCompletionTarget,
   onSetSubjectSessionGoal,
@@ -106,6 +120,14 @@ export const GoalsView: React.FC<GoalsViewProps> = ({
   subjectPomodoroPresets = {},
   onSaveSubjectPomodoroPreset,
   onOpenZenFocus,
+  lofiBeats,
+  onToggleLofiPlay,
+  onSelectLofiTrack,
+  onNextLofiTrack,
+  onPrevLofiTrack,
+  onChangeLofiVolume,
+  onToggleLofiMute,
+  onToggleLofiSyncWithTimer,
 }) => {
   const [goalInput, setGoalInput] = useState<string>(String(weeklyGoalHours));
   const [goalError, setGoalError] = useState<string>('');
@@ -548,30 +570,40 @@ export const GoalsView: React.FC<GoalsViewProps> = ({
               removed.
             </p>
 
-            <div className="mt-5 grid grid-cols-3 gap-2 sm:gap-4">
-              <div>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                  Completed
-                </p>
-                <p className="mt-1 font-mono-tabular text-lg font-bold text-orange-600 dark:text-orange-400 sm:text-xl">
-                  {formatHoursClean(analytics.totalHoursLast7Days)}h
-                </p>
-              </div>
-              <div>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                  Remaining
-                </p>
-                <p className="mt-1 font-mono-tabular text-lg font-bold text-zinc-900 dark:text-zinc-100 sm:text-xl">
-                  {formatHoursClean(analytics.remainingGoalHours)}h
-                </p>
-              </div>
-              <div>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                  Progress (vs {analytics.weeklyGoalCompletionTarget}%)
-                </p>
-                <p className="mt-1 font-mono-tabular text-lg font-bold text-zinc-900 dark:text-zinc-100 sm:text-xl">
-                  {analytics.goalCompletionPercent.toFixed(1).replace(/\.0$/, '')}%
-                </p>
+            <div className="mt-5 flex flex-col gap-5 sm:flex-row sm:items-center">
+              <WeeklyGoalProgressRing
+                percent={analytics.goalCompletionPercent}
+                totalMinutesLast7Days={analytics.totalMinutesLast7Days}
+                achieved={analytics.goalCompletionTargetReached}
+                size="lg"
+                targetPercent={analytics.weeklyGoalCompletionTarget}
+                pulseActive={goalRingPulseActive}
+              />
+              <div className="grid flex-1 grid-cols-3 gap-2 sm:gap-4">
+                <div>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                    Completed
+                  </p>
+                  <p className="mt-1 font-mono-tabular text-lg font-bold text-orange-600 dark:text-orange-400 sm:text-xl">
+                    {formatHoursClean(analytics.totalHoursLast7Days)}h
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                    Remaining
+                  </p>
+                  <p className="mt-1 font-mono-tabular text-lg font-bold text-zinc-900 dark:text-zinc-100 sm:text-xl">
+                    {formatHoursClean(analytics.remainingGoalHours)}h
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                    Progress (vs {analytics.weeklyGoalCompletionTarget}%)
+                  </p>
+                  <p className="mt-1 font-mono-tabular text-lg font-bold text-zinc-900 dark:text-zinc-100 sm:text-xl">
+                    {analytics.goalCompletionPercent.toFixed(1).replace(/\.0$/, '')}%
+                  </p>
+                </div>
               </div>
             </div>
           </div>
@@ -1101,6 +1133,26 @@ export const GoalsView: React.FC<GoalsViewProps> = ({
               onTogglePlay={onToggleAmbientSound}
               onChangeVolume={onChangeAmbientVolume}
             />
+
+            {lofiBeats &&
+              onToggleLofiPlay &&
+              onSelectLofiTrack &&
+              onNextLofiTrack &&
+              onPrevLofiTrack &&
+              onChangeLofiVolume &&
+              onToggleLofiMute &&
+              onToggleLofiSyncWithTimer && (
+                <LofiBeatsWidget
+                  lofiBeats={lofiBeats}
+                  onTogglePlay={onToggleLofiPlay}
+                  onSelectTrack={onSelectLofiTrack}
+                  onNextTrack={onNextLofiTrack}
+                  onPrevTrack={onPrevLofiTrack}
+                  onChangeVolume={onChangeLofiVolume}
+                  onToggleMute={onToggleLofiMute}
+                  onToggleSyncWithTimer={onToggleLofiSyncWithTimer}
+                />
+              )}
           </div>
         </section>
 

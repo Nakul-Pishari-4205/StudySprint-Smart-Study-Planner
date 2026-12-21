@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   BookCheck,
   Check,
@@ -36,6 +36,19 @@ export const StatCards: React.FC<StatCardsProps> = ({
     100,
     Math.max(1, analytics.weeklyGoalCompletionTarget)
   );
+  const [goalBarPulsing, setGoalBarPulsing] = useState(false);
+  const prevMinutesRef = useRef(analytics.totalMinutesLast7Days);
+
+  useEffect(() => {
+    if (analytics.totalMinutesLast7Days > prevMinutesRef.current) {
+      setGoalBarPulsing(true);
+      const timer = window.setTimeout(() => setGoalBarPulsing(false), 1450);
+      prevMinutesRef.current = analytics.totalMinutesLast7Days;
+      return () => window.clearTimeout(timer);
+    }
+    prevMinutesRef.current = analytics.totalMinutesLast7Days;
+    return undefined;
+  }, [analytics.totalMinutesLast7Days]);
 
   // 1. Inline editor state for 7-day Study Hours Goal
   const [editingHoursGoal, setEditingHoursGoal] = useState(false);
@@ -477,9 +490,13 @@ export const StatCards: React.FC<StatCardsProps> = ({
           </span>
         </div>
 
-        <div className="relative mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
+        <div
+          className={`relative mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800 ${
+            goalBarPulsing ? 'ss-goal-bar-glow' : ''
+          }`}
+        >
           <div
-            className={`h-full rounded-full transition-all duration-300 ${
+            className={`h-full rounded-full transition-all duration-700 ease-out ${
               analytics.goalCompletionTargetReached
                 ? 'bg-emerald-500'
                 : 'bg-orange-500'
