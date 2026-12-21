@@ -5,6 +5,16 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import type { Request, Response } from 'express';
 import { GoogleGenAI } from '@google/genai';
+import {
+  classifyDocument,
+  decodeXmlEntities,
+  extractBestEffortBinaryText,
+  getFileExtension,
+  isDirectlySentAsBinary,
+  stripHtmlToText,
+  stripRtfToText,
+  SUPPORTED_FORMATS_SUMMARY,
+} from './src/utils/documentFormats.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -89,7 +99,23 @@ async function runWithRetry<T>(fn: () => Promise<T>, maxAttempts = 2): Promise<T
 }
 
 const app = express();
-app.use(express.json({ limit: '12mb' }));
+app.use(express.json({ limit: '16mb' }));
+app.use((err: unknown, _req: Request, res: Response, next: express.NextFunction) => {
+  if (err && typeof err === 'object' && 'status' in err) {
+    const status = Number((err as { status?: number }).status);
+    if (status === 413) {
+      res.status(413).json({
+        error: 'Uploaded document is too large for server analysis (max ~12 MB raw file). Try a smaller PDF or split it into chapters.',
+      });
+      return;
+    }
+    if (status === 400) {
+      res.status(400).json({ error: 'Invalid JSON request payload.' });
+      return;
+    }
+  }
+  next(err);
+});
 
 // Health & availability endpoint (never exposes secrets)
 app.get('/api/ai/status', (_req: Request, res: Response) => {
@@ -719,9 +745,10 @@ app.post('/api/ai/analyze-document', async (req: Request, res: Response) => {
 
   const body = (req.body ?? {}) as Record<string, unknown>;
   const fileName = clampString(body.fileName, 200) || 'document';
-  const mimeType = clampString(body.mimeType, 100);
+  const rawMimeType = clampString(body.mimeType, 100).toLowerCase();
   const rawBase64 = typeof body.base64Data === 'string' ? body.base64Data : '';
   const base64Data = rawBase64.includes(',') ? rawBase64.split(',').pop() || '' : rawBase64;
+  const rawTextInput = clampString(body.textContent, 45000);
   const mode =
     body.mode === 'qa' || body.mode === 'flashcards' || body.mode === 'quiz'
       ? body.mode
@@ -731,23 +758,155 @@ app.post('/api/ai/analyze-document', async (req: Request, res: Response) => {
   const chapter = clampString(body.chapter, 160);
   const count = clampCount(body.count, 2, 10, 6);
 
-  if (!base64Data || (!mimeType.startsWith('image/') && mimeType !== 'application/pdf')) {
+  const docCategory = classifyDocument(fileName, rawMimeType);
+  const ext = getFileExtension(fileName);
+  const sendAsBinary = isDirectlySentAsBinary(fileName, rawMimeType);
+  const isPdf = docCategory === 'pdf';
+  const isImage = sendAsBinary && docCategory === 'image';
+
+  if (docCategory === 'unsupported') {
+    res.status(400).json({
+      error: `Unsupported file type. Supported formats: ${SUPPORTED_FORMATS_SUMMARY}.`,
+    });
+    return;
+  }
+
+  let extractedTextContent = rawTextInput;
+
+  if (!sendAsBinary && !extractedTextContent && base64Data) {
+    if (base64Data.length > 16 * 1024 * 1024) {
+      res.status(413).json({ error: 'File payload exceeds the 12 MB limit for analysis.' });
+      return;
+    }
+    try {
+      const buffer = Buffer.from(base64Data, 'base64');
+      if (ext === '.docx') {
+        const mammoth = await import('mammoth');
+        const result = await mammoth.extractRawText({ buffer });
+        extractedTextContent = result.value.trim();
+      } else if (ext === '.xlsx' || ext === '.xls' || ext === '.ods') {
+        const XLSX = await import('xlsx');
+        const workbook = XLSX.read(buffer, { type: 'buffer' });
+        extractedTextContent = workbook.SheetNames.map((name) => {
+          const sheet = workbook.Sheets[name];
+          const csv = sheet ? XLSX.utils.sheet_to_csv(sheet, { blankrows: false }).trim() : '';
+          return csv ? `## Sheet: ${name}\n${csv}` : '';
+        })
+          .filter(Boolean)
+          .join('\n\n');
+      } else if (ext === '.pptx') {
+        const { default: JSZip } = await import('jszip');
+        const zip = await JSZip.loadAsync(buffer);
+        const slidePaths = Object.keys(zip.files)
+          .filter((p) => /^ppt\/slides\/slide\d+\.xml$/i.test(p))
+          .sort((a, b) => Number(a.match(/\d+/)?.[0] ?? 0) - Number(b.match(/\d+/)?.[0] ?? 0));
+        const parts: string[] = [];
+        for (const p of slidePaths) {
+          const xml = await zip.files[p].async('string');
+          const slideNum = p.match(/slide(\d+)\.xml/i)?.[1] ?? '?';
+          const textRuns = Array.from(xml.matchAll(/<a:t[^>]*>([\s\S]*?)<\/a:t>/gi)).map((m) =>
+            decodeXmlEntities(m[1]).trim()
+          );
+          const line = textRuns.filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+          if (line) parts.push(`## Slide ${slideNum}\n${line}`);
+        }
+        extractedTextContent = parts.join('\n\n');
+      } else if (ext === '.odt' || ext === '.odp') {
+        const { default: JSZip } = await import('jszip');
+        const zip = await JSZip.loadAsync(buffer);
+        const contentFile = zip.files['content.xml'];
+        if (contentFile) {
+          const xml = await contentFile.async('string');
+          extractedTextContent = decodeXmlEntities(
+            xml
+              .replace(/<text:line-break\s*\/>/gi, '\n')
+              .replace(/<text:tab\s*\/>/gi, '\t')
+              .replace(/<\/(text:p|text:h|table:table-row|draw:page)>/gi, '\n')
+              .replace(/<[^>]+>/g, ' ')
+          )
+            .replace(/[ \t]+\n/g, '\n')
+            .replace(/\n{3,}/g, '\n\n')
+            .trim();
+        }
+      } else if (ext === '.epub') {
+        const { default: JSZip } = await import('jszip');
+        const zip = await JSZip.loadAsync(buffer);
+        const chapterPaths = Object.keys(zip.files)
+          .filter((p) => /\.(xhtml|html|htm)$/i.test(p) && !p.toLowerCase().includes('toc.'))
+          .sort();
+        const parts: string[] = [];
+        for (const p of chapterPaths) {
+          const html = await zip.files[p].async('string');
+          const clean = stripHtmlToText(html);
+          if (clean) parts.push(clean);
+          if (parts.join('\n\n').length >= 45000) break;
+        }
+        extractedTextContent = parts.join('\n\n');
+      } else if (ext === '.rtf') {
+        extractedTextContent = stripRtfToText(buffer.toString('utf8'));
+      } else if (ext === '.html' || ext === '.htm') {
+        extractedTextContent = stripHtmlToText(buffer.toString('utf8'));
+      } else if (ext === '.doc' || ext === '.ppt') {
+        extractedTextContent = extractBestEffortBinaryText(new Uint8Array(buffer));
+      } else {
+        extractedTextContent = buffer.toString('utf8');
+      }
+      extractedTextContent = extractedTextContent.trim().slice(0, 45000);
+    } catch {
+      extractedTextContent = '';
+    }
+  }
+
+  if (!sendAsBinary && !extractedTextContent) {
+    res.status(400).json({
+      error:
+        ext === '.doc' || ext === '.ppt'
+          ? 'Could not extract readable text from this legacy Office file. Please re-save it as .docx or .pptx and try again.'
+          : 'The uploaded document appears to be empty or unreadable.',
+    });
+    return;
+  }
+
+  if (sendAsBinary && !base64Data) {
     res.status(400).json({ error: 'Please provide a valid PDF or image file to analyze.' });
     return;
   }
 
-  const blockType = mimeType === 'application/pdf' ? 'document' : 'image';
-  const mediaBlock =
-    blockType === 'document'
-      ? { type: 'document' as const, mime_type: mimeType, data: base64Data }
-      : { type: 'image' as const, mime_type: mimeType, data: base64Data };
+  if (sendAsBinary && base64Data.length > 16 * 1024 * 1024) {
+    res.status(413).json({ error: 'File payload exceeds the 12 MB limit for analysis.' });
+    return;
+  }
+
+  const effectiveMime = isPdf ? 'application/pdf' : rawMimeType || 'image/png';
+  const blockType = !sendAsBinary ? 'text' : isPdf ? 'document' : 'image';
+  const mediaBlock = !sendAsBinary
+    ? {
+        type: 'text' as const,
+        text: `Document Content ("${fileName}"):\n---\n${extractedTextContent}\n---`,
+      }
+    : blockType === 'document'
+      ? { type: 'document' as const, mime_type: effectiveMime, data: base64Data }
+      : { type: 'image' as const, mime_type: effectiveMime, data: base64Data };
+
+  const docKindLabel =
+    docCategory === 'pdf'
+      ? 'PDF document'
+      : docCategory === 'image' && isImage
+        ? 'image'
+        : docCategory === 'word'
+          ? 'Word / rich document'
+          : docCategory === 'spreadsheet'
+            ? 'spreadsheet'
+            : docCategory === 'presentation'
+              ? 'presentation slides'
+              : 'text document';
 
   try {
     if (mode === 'summary' || mode === 'qa') {
       const textPrompt =
         mode === 'qa'
-          ? `Answer the student's question using the attached ${blockType === 'document' ? 'PDF document' : 'image'} ("${fileName}"):\n\nQuestion: ${question || 'Explain the main concepts shown here.'}\n\nDistinguish clearly between facts "From the document:" and any "General explanation:". Never invent details not present in the file.`
-          : `Create a structured, exam-ready study summary of the attached ${blockType === 'document' ? 'PDF document' : 'image'} ("${fileName}").\nInclude:\n- **Key Overview** (2-3 sentences)\n- **Core Concepts & Definitions** (concise bullet points)\n- **Formulas / Dates / Rules to Memorize** (if present)\n- **Quick Revision Checklist**\n\nOnly summarize information actually present in the file; do not invent missing facts.`;
+          ? `Answer the student's question using the attached ${docKindLabel} ("${fileName}"):\n\nQuestion: ${question || 'Explain the main concepts shown here.'}\n\nDistinguish clearly between facts "From the document:" and any "General explanation:". Never invent details not present in the file.`
+          : `Create a structured, exam-ready study summary of the attached ${docKindLabel} ("${fileName}").\nInclude:\n- **Key Overview** (2-3 sentences)\n- **Core Concepts & Definitions** (concise bullet points)\n- **Formulas / Dates / Rules to Memorize** (if present)\n- **Quick Revision Checklist**\n\nOnly summarize information actually present in the file; do not invent missing facts.`;
 
       const interaction = await runWithRetry(() =>
         ai.interactions.create({
@@ -1235,6 +1394,173 @@ app.post('/api/ai/daily-briefing', async (req: Request, res: Response) => {
           reason: clampString(rec.reason, 200) || 'Builds retention on priority material',
         };
       }),
+    });
+  } catch (error) {
+    const formatted = formatGeminiError(error);
+    res.status(formatted.status).json({ error: formatted.message });
+  }
+});
+
+// 9b. AI Weekly Study Insights Report (trends & focus distribution)
+app.post('/api/ai/weekly-insights-report', async (req: Request, res: Response) => {
+  const ai = getAiClient();
+  if (!ai) {
+    res.status(503).json({
+      error: 'StudySprint AI is not configured on the server yet. Please check your key in Settings > Secrets.',
+    });
+    return;
+  }
+
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const totalHoursLast7Days = Math.max(0, Math.min(168, Number(body.totalHoursLast7Days) || 0));
+  const previous7DaysHours = Math.max(0, Math.min(168, Number(body.previous7DaysHours) || 0));
+  const weeklyGoalHours = Math.max(1, Math.min(168, Number(body.weeklyGoalHours) || 10));
+  const goalCompletionPercent = Math.max(0, Math.min(500, Math.round(Number(body.goalCompletionPercent) || 0)));
+  const sessionsCountLast7Days = clampCount(body.sessionsCountLast7Days, 0, 500, 0);
+  const activeDaysLast7Days = clampCount(body.activeDaysLast7Days, 0, 7, 0);
+  const studyStreakDays = clampCount(body.studyStreakDays, 0, 3650, 0);
+  const longestStudyStreakDays = clampCount(body.longestStudyStreakDays, 0, 3650, 0);
+  const averageConfidenceLast7Days =
+    typeof body.averageConfidenceLast7Days === 'number' && Number.isFinite(body.averageConfidenceLast7Days)
+      ? Math.max(1, Math.min(5, body.averageConfidenceLast7Days))
+      : null;
+  const weekOverWeekDeltaPercent =
+    typeof body.weekOverWeekDeltaPercent === 'number' && Number.isFinite(body.weekOverWeekDeltaPercent)
+      ? Math.max(-100, Math.min(1000, Math.round(body.weekOverWeekDeltaPercent)))
+      : null;
+  const dailyActivity = Array.isArray(body.dailyActivity)
+    ? body.dailyActivity.slice(0, 7).map((d) => {
+        const rec = (d ?? {}) as Record<string, unknown>;
+        return {
+          day: clampString(rec.day, 20),
+          minutes: clampCount(rec.minutes, 0, 1440, 0),
+          sessions: clampCount(rec.sessions, 0, 50, 0),
+        };
+      })
+    : [];
+  const subjectDistribution = Array.isArray(body.subjectDistribution)
+    ? body.subjectDistribution.slice(0, 12).map((s) => {
+        const rec = (s ?? {}) as Record<string, unknown>;
+        return {
+          subject: clampString(rec.subject, 60),
+          hours: Math.max(0, Math.min(168, Number(rec.hours) || 0)),
+          sharePercent: clampCount(rec.sharePercent, 0, 100, 0),
+          sessions: clampCount(rec.sessions, 0, 200, 0),
+          avgConfidence:
+            typeof rec.avgConfidence === 'number' && Number.isFinite(rec.avgConfidence)
+              ? Number(Math.max(1, Math.min(5, rec.avgConfidence)).toFixed(1))
+              : null,
+        };
+      })
+    : [];
+  const weakestSubject = clampString(body.weakestSubject, 80);
+  const mostStudiedSubject = clampString(body.mostStudiedSubject, 80);
+
+  if (sessionsCountLast7Days === 0 && totalHoursLast7Days === 0) {
+    res.status(400).json({
+      error: 'Log at least one study session in the last 7 days to generate a weekly AI insights report.',
+    });
+    return;
+  }
+
+  const prompt = [
+    'Analyze this student\'s rolling 7-day study metrics and write a structured Weekly Study Insights Report.',
+    `Total hours (last 7d): ${totalHoursLast7Days.toFixed(1)}h (Goal: ${weeklyGoalHours}h, ${goalCompletionPercent}% complete).`,
+    `Previous 7d hours: ${previous7DaysHours.toFixed(1)}h. Week-over-week change: ${weekOverWeekDeltaPercent === null ? 'N/A (no prior baseline)' : `${weekOverWeekDeltaPercent >= 0 ? '+' : ''}${weekOverWeekDeltaPercent}%`}.`,
+    `Sessions logged: ${sessionsCountLast7Days}. Active days: ${activeDaysLast7Days}/7. Current streak: ${studyStreakDays}d (Best: ${longestStudyStreakDays}d).`,
+    `Average confidence (7d): ${averageConfidenceLast7Days === null ? 'N/A' : `${averageConfidenceLast7Days.toFixed(1)}/5`}.`,
+    mostStudiedSubject ? `Top focus subject: ${mostStudiedSubject}.` : '',
+    weakestSubject ? `Lowest-confidence subject: ${weakestSubject}.` : '',
+    `Daily activity (last 7d): ${JSON.stringify(dailyActivity)}.`,
+    `Subject focus distribution (last 7d): ${JSON.stringify(subjectDistribution)}.`,
+    'Ground every observation strictly in these numbers. Do not invent subjects or scores not provided.',
+    'Return JSON with: headline (max 10 words), trendLabel (one of: "Accelerating", "Building Momentum", "Steady Pace", "Needs Rebalancing", "Recovering"), balanceScore (integer 0-100 assessing how evenly attention is spread across active subjects and confidence levels), executiveSummary (2-3 crisp sentences), productivityTrend (2-3 sentences analyzing daily pacing and week-over-week momentum), focusDistributionAnalysis (2-3 sentences analyzing subject concentration and confidence gaps), keyWins (2-3 short concrete wins), and nextWeekActions (3 concrete actionable recommendations with title, subject, and impact).',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  try {
+    const interaction = await runWithRetry(() =>
+      ai.interactions.create({
+        model: 'gemini-helium',
+        input: prompt,
+        system_instruction:
+          'You are StudySprint Analytics Coach. Write crisp, motivating, data-grounded weekly study insights reports. Never invent metrics. Return strictly valid JSON matching the schema.',
+        generation_config: { thinking_level: 'low' },
+        store: false,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              headline: { type: 'string' },
+              trendLabel: { type: 'string' },
+              balanceScore: { type: 'integer' },
+              executiveSummary: { type: 'string' },
+              productivityTrend: { type: 'string' },
+              focusDistributionAnalysis: { type: 'string' },
+              keyWins: {
+                type: 'array',
+                items: { type: 'string' },
+              },
+              nextWeekActions: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    title: { type: 'string' },
+                    subject: { type: 'string' },
+                    impact: { type: 'string' },
+                  },
+                  required: ['title', 'subject', 'impact'],
+                },
+              },
+            },
+            required: [
+              'headline',
+              'trendLabel',
+              'balanceScore',
+              'executiveSummary',
+              'productivityTrend',
+              'focusDistributionAnalysis',
+              'keyWins',
+              'nextWeekActions',
+            ],
+          },
+        },
+      })
+    );
+
+    const parsed = JSON.parse(interaction.output_text?.trim() || '{}') as Record<string, unknown>;
+    const allowedLabels = new Set([
+      'Accelerating',
+      'Building Momentum',
+      'Steady Pace',
+      'Needs Rebalancing',
+      'Recovering',
+    ]);
+    const rawLabel = clampString(parsed.trendLabel, 40);
+    const rawWins = Array.isArray(parsed.keyWins) ? parsed.keyWins : [];
+    const rawActions = Array.isArray(parsed.nextWeekActions) ? parsed.nextWeekActions : [];
+
+    res.json({
+      headline: clampString(parsed.headline, 120) || 'Weekly Study Insights',
+      trendLabel: allowedLabels.has(rawLabel) ? rawLabel : 'Steady Pace',
+      balanceScore: clampCount(parsed.balanceScore, 0, 100, 70),
+      executiveSummary: clampString(parsed.executiveSummary, 800),
+      productivityTrend: clampString(parsed.productivityTrend, 800),
+      focusDistributionAnalysis: clampString(parsed.focusDistributionAnalysis, 800),
+      keyWins: rawWins.map((w) => clampString(w, 220)).filter(Boolean).slice(0, 4),
+      nextWeekActions: rawActions.slice(0, 4).map((item) => {
+        const rec = (item ?? {}) as Record<string, unknown>;
+        return {
+          title: clampString(rec.title, 120) || 'Add a focused review block',
+          subject: clampString(rec.subject, 60) || weakestSubject || mostStudiedSubject || 'General',
+          impact: clampString(rec.impact, 200) || 'Strengthens weekly consistency and retention.',
+        };
+      }),
+      generatedAt: new Date().toISOString(),
     });
   } catch (error) {
     const formatted = formatGeminiError(error);

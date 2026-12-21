@@ -3,11 +3,11 @@ import {
   Award,
   BarChart3,
   BookMarked,
-  BookOpen,
   BookPlus,
   Brain,
   CalendarRange,
   CheckSquare,
+  FileSearch,
   FileText,
   Globe,
   GraduationCap,
@@ -82,7 +82,7 @@ const NAV_GROUPS: Array<{
     items: [
       { id: 'subjects', label: 'My Subjects', icon: BookMarked },
       { id: 'notes', label: 'Notes Library', icon: FileText },
-      { id: 'pdf-study', label: 'PDF Study Hub', icon: FileText },
+      { id: 'pdf-study', label: 'PDF Study Hub', icon: FileSearch },
       { id: 'flashcards', label: 'Flashcards', icon: Layers },
       { id: 'quiz', label: 'Quiz Studio', icon: Brain },
       { id: 'ai-assistant', label: 'AI Assistant', icon: Sparkles },
@@ -102,9 +102,11 @@ const NAV_GROUPS: Array<{
 
 export const BrandLogo: React.FC = () => (
   <div className="flex items-center gap-2.5">
-    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-600 via-teal-500 to-orange-500 text-white shadow-sm">
-      <BookOpen className="h-4 w-4 stroke-[2.25]" />
-    </div>
+    <img
+      src="/favicon.svg"
+      alt="StudySprint logo"
+      className="h-8 w-8 shrink-0 rounded-lg object-contain shadow-sm"
+    />
     <span className="font-display text-lg font-bold tracking-tight text-zinc-900 dark:text-zinc-50 whitespace-nowrap">
       StudySprint
     </span>

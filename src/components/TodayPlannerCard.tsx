@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   CalendarRange,
@@ -63,6 +63,39 @@ export const TodayPlannerCard: React.FC<TodayPlannerCardProps> = ({
 }) => {
   const weekSlots = useMemo(() => getCurrentWeekDaysMonToSun(), []);
   const todaySlot = weekSlots.find((s) => s.isToday) ?? weekSlots[0];
+
+  const [pulsingBlockKeys, setPulsingBlockKeys] = useState<Record<string, boolean>>({});
+  const pulseTimersRef = useRef<Record<string, number>>({});
+
+  useEffect(() => {
+    const timers = pulseTimersRef.current;
+    return () => {
+      Object.values(timers).forEach((timerId) => window.clearTimeout(timerId));
+    };
+  }, []);
+
+  const handleToggleBlockWithPulse = (
+    blockId: string,
+    slotDate: string,
+    currentlyCompleted: boolean
+  ) => {
+    const key = `${blockId}:${slotDate}`;
+    if (!currentlyCompleted) {
+      setPulsingBlockKeys((prev) => ({ ...prev, [key]: true }));
+      if (pulseTimersRef.current[key]) {
+        window.clearTimeout(pulseTimersRef.current[key]);
+      }
+      pulseTimersRef.current[key] = window.setTimeout(() => {
+        setPulsingBlockKeys((prev) => {
+          const next = { ...prev };
+          delete next[key];
+          return next;
+        });
+        delete pulseTimersRef.current[key];
+      }, 560);
+    }
+    onToggleBlockComplete(blockId, slotDate);
+  };
 
   const todayBlocks = useMemo(
     () =>
@@ -232,21 +265,31 @@ export const TodayPlannerCard: React.FC<TodayPlannerCardProps> = ({
                   <button
                     type="button"
                     onClick={() =>
-                      onToggleBlockComplete(block.id, todaySlot.date)
+                      handleToggleBlockWithPulse(block.id, todaySlot.date, done)
                     }
                     aria-label={
                       done
                         ? `Mark ${block.subject} incomplete`
                         : `Mark ${block.subject} complete`
                     }
-                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-all duration-200 ease-out active:scale-90 ${
                       done
                         ? 'text-emerald-600 hover:bg-emerald-500/15 dark:text-emerald-400'
                         : 'text-zinc-400 hover:bg-zinc-200/70 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200'
+                    } ${
+                      pulsingBlockKeys[`${block.id}:${todaySlot.date}`] && done
+                        ? 'ss-check-pulse-emerald'
+                        : ''
                     }`}
                   >
                     {done ? (
-                      <CheckCircle2 className="h-4.5 w-4.5" />
+                      <CheckCircle2
+                        className={`h-4.5 w-4.5 ${
+                          pulsingBlockKeys[`${block.id}:${todaySlot.date}`]
+                            ? 'ss-check-icon-pop'
+                            : ''
+                        }`}
+                      />
                     ) : (
                       <Circle className="h-4.5 w-4.5" />
                     )}

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   CheckSquare,
@@ -105,6 +105,35 @@ export const TasksView: React.FC<TasksViewProps> = ({
   // Substep expansion & inputs
   const [expandedTaskIds, setExpandedTaskIds] = useState<Record<string, boolean>>({});
   const [substepInputs, setSubstepInputs] = useState<Record<string, string>>({});
+
+  // Transient completion pulse feedback
+  const [pulsingTaskIds, setPulsingTaskIds] = useState<Record<string, boolean>>({});
+  const pulseTimersRef = useRef<Record<string, number>>({});
+
+  useEffect(() => {
+    const timers = pulseTimersRef.current;
+    return () => {
+      Object.values(timers).forEach((timerId) => window.clearTimeout(timerId));
+    };
+  }, []);
+
+  const handleToggleTaskWithPulse = (taskId: string, currentlyCompleted: boolean) => {
+    if (!currentlyCompleted) {
+      setPulsingTaskIds((prev) => ({ ...prev, [taskId]: true }));
+      if (pulseTimersRef.current[taskId]) {
+        window.clearTimeout(pulseTimersRef.current[taskId]);
+      }
+      pulseTimersRef.current[taskId] = window.setTimeout(() => {
+        setPulsingTaskIds((prev) => {
+          const next = { ...prev };
+          delete next[taskId];
+          return next;
+        });
+        delete pulseTimersRef.current[taskId];
+      }, 560);
+    }
+    onToggleTask(taskId);
+  };
 
   const stats = useMemo(() => {
     const open = tasks.filter((t) => !t.completed);
@@ -654,19 +683,25 @@ export const TasksView: React.FC<TasksViewProps> = ({
                     <div className="flex min-w-0 flex-1 items-start gap-3">
                       <button
                         type="button"
-                        onClick={() => onToggleTask(task.id)}
+                        onClick={() => handleToggleTaskWithPulse(task.id, task.completed)}
                         aria-label={
                           task.completed
                             ? `Mark ${task.title} incomplete`
                             : `Mark ${task.title} complete`
                         }
-                        className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border transition-colors ${
+                        className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border transition-all duration-200 ease-out active:scale-90 ${
                           task.completed
                             ? 'border-teal-600 bg-teal-600 text-white'
                             : 'border-zinc-400 hover:border-orange-500 dark:border-zinc-600'
-                        }`}
+                        } ${pulsingTaskIds[task.id] && task.completed ? 'ss-check-pulse-teal-solid' : ''}`}
                       >
-                        {task.completed && <Check className="h-3.5 w-3.5" />}
+                        {task.completed && (
+                          <Check
+                            className={`h-3.5 w-3.5 ${
+                              pulsingTaskIds[task.id] ? 'ss-check-icon-pop' : ''
+                            }`}
+                          />
+                        )}
                       </button>
 
                       <div className="min-w-0 flex-1">

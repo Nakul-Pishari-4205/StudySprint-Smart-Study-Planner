@@ -68,6 +68,7 @@ interface QuizStudioViewProps {
   onClearSampleQuestions: () => void;
   onOpenNewSession: (subject?: string, minutes?: number) => void;
   onScheduleRevisionBlock: (subject: string, topic: string) => void;
+  onScheduleAllWeakTopics?: (items: Array<{ subject: string; topic: string }>) => void;
   onConvertQuestionToFlashcard?: (question: QuizQuestion) => void;
   isOnline?: boolean;
   onStartMockExam?: (subject?: string) => void;
@@ -114,6 +115,7 @@ export const QuizStudioView: React.FC<QuizStudioViewProps> = ({
   onClearSampleQuestions,
   onOpenNewSession,
   onScheduleRevisionBlock,
+  onScheduleAllWeakTopics,
   onConvertQuestionToFlashcard,
   isOnline = true,
   onStartMockExam,
@@ -1415,6 +1417,24 @@ export const QuizStudioView: React.FC<QuizStudioViewProps> = ({
                   Sorted weakest-first so you can drill low-scoring topics or schedule revision blocks immediately.
                 </p>
               </div>
+              {onScheduleAllWeakTopics &&
+                quizAnalytics.topicBreakdowns.some((t) => t.accuracyPercent < 75) && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onScheduleAllWeakTopics(
+                        quizAnalytics.topicBreakdowns
+                          .filter((t) => t.accuracyPercent < 75)
+                          .slice(0, 3)
+                          .map((t) => ({ subject: t.subject, topic: t.topic }))
+                      )
+                    }
+                    className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 self-start rounded-lg border border-teal-500/40 bg-teal-500/10 px-3 py-1.5 text-xs font-semibold text-teal-800 transition-colors hover:bg-teal-500/20 dark:text-teal-300 sm:self-auto whitespace-nowrap"
+                  >
+                    <CalendarPlus className="h-3.5 w-3.5" />
+                    <span>Auto-Schedule Weak Topics</span>
+                  </button>
+                )}
             </div>
 
             {quizAnalytics.topicBreakdowns.length === 0 ? (

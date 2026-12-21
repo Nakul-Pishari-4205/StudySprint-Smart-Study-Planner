@@ -64,6 +64,7 @@ interface NotesViewProps {
     subject: string;
     chapter: string;
   }) => void;
+  onOpenNoteStudyKit?: (note: StudyNote) => void;
   onNavigate: (section: NavSection) => void;
   onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
 }
@@ -93,6 +94,7 @@ export const NotesView: React.FC<NotesViewProps> = ({
   onConvertNoteToFlashcard,
   onConvertNoteToQuiz,
   onAnalyzeAttachment,
+  onOpenNoteStudyKit,
   onNavigate,
   onNotify,
 }) => {
@@ -592,6 +594,18 @@ export const NotesView: React.FC<NotesViewProps> = ({
                     <Brain className="h-3.5 w-3.5" />
                     <span>To Quiz</span>
                   </button>
+
+                  {onOpenNoteStudyKit && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenNoteStudyKit(activeNote)}
+                      title="Open this note in AI Assistant for summaries, quizzes, and flashcards"
+                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-orange-500/40 bg-orange-500/10 px-2.5 text-xs font-semibold text-orange-700 hover:bg-orange-500/20 dark:text-orange-300 whitespace-nowrap"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      <span>Study Kit</span>
+                    </button>
+                  )}
 
                   <button
                     type="button"

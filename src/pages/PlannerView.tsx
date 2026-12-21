@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Calendar,
   CalendarRange,
@@ -167,6 +167,39 @@ export const PlannerView: React.FC<PlannerViewProps> = ({
     return { year: now.getFullYear(), month: now.getMonth() };
   });
   const [selectedMonthDate, setSelectedMonthDate] = useState<string>(todayStr);
+
+  const [pulsingBlockKeys, setPulsingBlockKeys] = useState<Record<string, boolean>>({});
+  const pulseTimersRef = useRef<Record<string, number>>({});
+
+  useEffect(() => {
+    const timers = pulseTimersRef.current;
+    return () => {
+      Object.values(timers).forEach((timerId) => window.clearTimeout(timerId));
+    };
+  }, []);
+
+  const handleToggleBlockWithPulse = (
+    blockId: string,
+    slotDate: string,
+    currentlyCompleted: boolean
+  ) => {
+    const key = `${blockId}:${slotDate}`;
+    if (!currentlyCompleted) {
+      setPulsingBlockKeys((prev) => ({ ...prev, [key]: true }));
+      if (pulseTimersRef.current[key]) {
+        window.clearTimeout(pulseTimersRef.current[key]);
+      }
+      pulseTimersRef.current[key] = window.setTimeout(() => {
+        setPulsingBlockKeys((prev) => {
+          const next = { ...prev };
+          delete next[key];
+          return next;
+        });
+        delete pulseTimersRef.current[key];
+      }, 560);
+    }
+    onToggleBlockComplete(blockId, slotDate);
+  };
 
   const subjectChoices = useMemo(() => {
     const set = new Set<string>(availableSubjects);
@@ -443,21 +476,31 @@ export const PlannerView: React.FC<PlannerViewProps> = ({
 
           <button
             type="button"
-            onClick={() => onToggleBlockComplete(block.id, slotDate)}
+            onClick={() => handleToggleBlockWithPulse(block.id, slotDate, isCompleted)}
             aria-label={
               isCompleted
                 ? `Mark ${block.subject} block incomplete`
                 : `Mark ${block.subject} block completed`
             }
             title={isCompleted ? 'Completed for this week' : 'Mark complete'}
-            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-all duration-200 ease-out active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
               isCompleted
                 ? 'text-emerald-600 hover:bg-emerald-500/15 dark:text-emerald-400'
                 : 'text-zinc-400 hover:bg-zinc-200/70 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200'
+            } ${
+              pulsingBlockKeys[`${block.id}:${slotDate}`] && isCompleted
+                ? 'ss-check-pulse-emerald'
+                : ''
             }`}
           >
             {isCompleted ? (
-              <CheckCircle2 className="h-4 w-4" />
+              <CheckCircle2
+                className={`h-4 w-4 ${
+                  pulsingBlockKeys[`${block.id}:${slotDate}`]
+                    ? 'ss-check-icon-pop'
+                    : ''
+                }`}
+              />
             ) : (
               <Circle className="h-4 w-4" />
             )}

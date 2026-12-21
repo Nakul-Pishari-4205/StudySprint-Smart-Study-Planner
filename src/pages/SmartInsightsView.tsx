@@ -15,12 +15,14 @@ import { SubjectPreferencesMap } from '../types/study';
 import { DashboardAnalytics } from '../utils/analytics';
 import { formatHoursClean, formatMinutesAsDuration } from '../utils/dateUtils';
 import { SubjectBadge } from '../components/SubjectBadge';
+import { WeeklyAiInsightsWidget } from '../components/WeeklyAiInsightsWidget';
 
 interface SmartInsightsViewProps {
   analytics: DashboardAnalytics;
   totalSessionsCount: number;
   subjectPreferences: SubjectPreferencesMap;
   onOpenNewSession: (presetSubject?: string) => void;
+  isOnline?: boolean;
 }
 
 export const SmartInsightsView: React.FC<SmartInsightsViewProps> = ({
@@ -28,6 +30,7 @@ export const SmartInsightsView: React.FC<SmartInsightsViewProps> = ({
   totalSessionsCount,
   subjectPreferences,
   onOpenNewSession,
+  isOnline = true,
 }) => {
   return (
     <div className="space-y-6">
@@ -41,6 +44,14 @@ export const SmartInsightsView: React.FC<SmartInsightsViewProps> = ({
           subjects, and rule-based coaching derived from your study logs.
         </p>
       </div>
+
+      {/* Dedicated AI Weekly Study Insights Report */}
+      <WeeklyAiInsightsWidget
+        analytics={analytics}
+        subjectPreferences={subjectPreferences}
+        isOnline={isOnline}
+        onOpenNewSession={onOpenNewSession}
+      />
 
       {/* Active Alerts Section (F6) */}
       <section aria-labelledby="smart-alerts-title" className="space-y-3">

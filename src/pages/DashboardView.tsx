@@ -11,6 +11,7 @@ import {
   ChevronUp,
   Compass,
   Edit3,
+  FileSearch,
   FileText,
   Flame,
   HelpCircle,
@@ -72,6 +73,7 @@ import { StudyTasksWidget } from '../components/StudyTasksWidget';
 import { SubjectBadge } from '../components/SubjectBadge';
 import { SubjectChart } from '../components/SubjectChart';
 import { TodayPlannerCard } from '../components/TodayPlannerCard';
+import { WeeklyAiInsightsWidget } from '../components/WeeklyAiInsightsWidget';
 
 interface DashboardViewProps {
   analytics: DashboardAnalytics;
@@ -358,11 +360,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </span>
             )}
           </div>
-          <h1 className="mt-1 font-display text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50 sm:text-3xl">
-            {authUser?.displayName
-              ? `Welcome back, ${authUser.displayName.split(' ')[0]}`
-              : 'Welcome to StudySprint'}
-          </h1>
+          <div className="mt-1.5 flex items-center gap-3">
+            <img
+              src="/favicon.svg"
+              alt="StudySprint logo"
+              className="h-10 w-10 shrink-0 rounded-xl object-contain shadow-sm sm:h-11 sm:w-11"
+            />
+            <h1 className="font-display text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50 sm:text-3xl">
+              {authUser?.displayName
+                ? `Welcome back, ${authUser.displayName.split(' ')[0]}`
+                : 'Welcome to StudySprint'}
+            </h1>
+          </div>
           <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
             Your personal study progress, flashcards, and planner at a glance.
             {urgentTasksCount > 0 && (
@@ -427,6 +436,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <span>
               Notes{notesCount > 0 ? ` · ${notesCount}` : ''}
             </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('pdf-study')}
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-xs font-semibold text-zinc-800 transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:border-zinc-700/90 dark:bg-[#141418] dark:text-zinc-200 dark:hover:bg-zinc-800 whitespace-nowrap"
+          >
+            <FileSearch className="h-3.5 w-3.5 shrink-0 text-indigo-600 dark:text-indigo-400" />
+            <span>PDF Hub</span>
           </button>
 
           <button
@@ -496,57 +514,48 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         onRemoveSubjectSessionGoal={onRemoveSubjectSessionGoal}
       />
 
-      {/* Quick-Start Pomodoro Timer & One-Click Study Session Logger */}
-      {showQuickPomodoro && (
-        <DashboardQuickPomodoro
-          focusTimer={focusTimer}
-          ambientSound={ambientSound}
-          availableSubjects={availableSubjects}
-          onSwitchTimerMode={onSwitchTimerMode}
-          onUpdateTimerDuration={onUpdateTimerDuration}
-          onChangeTimerSubject={onChangeTimerSubject}
-          onToggleTimerRunning={onToggleTimerRunning}
-          onResetTimer={onResetTimer}
-          onToggleAutoCycleBreaks={onToggleAutoCycleBreaks}
-          onSelectAmbientSound={onSelectAmbientSound}
-          onToggleAmbientSound={onToggleAmbientSound}
-          onQuickLogSession={onQuickLogPomodoroSession}
-          onOpenZenFocus={onOpenZenFocus}
-          onNavigate={onNavigate}
-        />
-      )}
+      {/* Quick-Start Pomodoro Timer & Today's Study Plan side-by-side on wide viewports */}
+      {(showQuickPomodoro || showTodayPlanner) && (
+        <div
+          className={`grid grid-cols-1 gap-6 ${
+            showQuickPomodoro && showTodayPlanner ? 'xl:grid-cols-2' : ''
+          }`}
+        >
+          {showQuickPomodoro && (
+            <DashboardQuickPomodoro
+              focusTimer={focusTimer}
+              ambientSound={ambientSound}
+              availableSubjects={availableSubjects}
+              onSwitchTimerMode={onSwitchTimerMode}
+              onUpdateTimerDuration={onUpdateTimerDuration}
+              onChangeTimerSubject={onChangeTimerSubject}
+              onToggleTimerRunning={onToggleTimerRunning}
+              onResetTimer={onResetTimer}
+              onToggleAutoCycleBreaks={onToggleAutoCycleBreaks}
+              onSelectAmbientSound={onSelectAmbientSound}
+              onToggleAmbientSound={onToggleAmbientSound}
+              onQuickLogSession={onQuickLogPomodoroSession}
+              onOpenZenFocus={onOpenZenFocus}
+              onNavigate={onNavigate}
+            />
+          )}
 
-      {/* Proactive Today's Study Plan */}
-      {showTodayPlanner && (
-        <TodayPlannerCard
-          blocks={plannerBlocks}
-          subjectPreferences={subjectPreferences}
-          analytics={analytics}
-          exams={exams}
-          focusTimer={focusTimer}
-          onToggleBlockComplete={onTogglePlannerBlockComplete}
-          onOpenBlockSession={onOpenBlockSession}
-          onStartBlockTimer={onStartBlockTimer}
-          onAutoGeneratePlan={onAutoGeneratePlanner}
-          onOpenPlanner={() => onNavigate('planner')}
-        />
+          {showTodayPlanner && (
+            <TodayPlannerCard
+              blocks={plannerBlocks}
+              subjectPreferences={subjectPreferences}
+              analytics={analytics}
+              exams={exams}
+              focusTimer={focusTimer}
+              onToggleBlockComplete={onTogglePlannerBlockComplete}
+              onOpenBlockSession={onOpenBlockSession}
+              onStartBlockTimer={onStartBlockTimer}
+              onAutoGeneratePlan={onAutoGeneratePlanner}
+              onOpenPlanner={() => onNavigate('planner')}
+            />
+          )}
+        </div>
       )}
-
-      {/* Dedicated Cloud Sync Status Card */}
-      <CloudSyncStatusCard
-        variant="dashboard"
-        authUser={authUser}
-        cloudSyncStatus={cloudSyncStatus}
-        lastSyncedAt={lastSyncedAt}
-        authBusy={authBusy}
-        guestLocalCount={guestLocalCount}
-        isOnline={preferredMode === 'online' && browserOnline}
-        counts={syncCounts}
-        onSignInGoogle={onSignInGoogle}
-        onForceSyncNow={onForceSyncNow}
-        onUploadGuestData={onUploadGuestData}
-        onOpenSettings={() => onNavigate('settings')}
-      />
 
       {/* Daily Study Streak Tracker & 30-Day Consistency Calendar */}
       {showStreakWidgets && (
@@ -726,6 +735,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </button>
         </div>
       </section>
+
+      {/* AI Weekly Study Insights Report */}
+      <WeeklyAiInsightsWidget
+        analytics={analytics}
+        subjectPreferences={subjectPreferences}
+        isOnline={preferredMode === 'online' && browserOnline}
+        onOpenNewSession={onOpenNewSession}
+        onOpenSmartInsights={() => onNavigate('insights')}
+      />
 
       {/* Study Milestone Badges (10h, 25h, 50h, 100h) */}
       <StudyMilestones
@@ -1251,6 +1269,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           )}
         </section>
       </div>
+
+      {/* Cloud Sync Status Card (positioned below core daily study actions) */}
+      <CloudSyncStatusCard
+        variant="dashboard"
+        authUser={authUser}
+        cloudSyncStatus={cloudSyncStatus}
+        lastSyncedAt={lastSyncedAt}
+        authBusy={authBusy}
+        guestLocalCount={guestLocalCount}
+        isOnline={preferredMode === 'online' && browserOnline}
+        counts={syncCounts}
+        onSignInGoogle={onSignInGoogle}
+        onForceSyncNow={onForceSyncNow}
+        onUploadGuestData={onUploadGuestData}
+        onOpenSettings={() => onNavigate('settings')}
+      />
 
       {/* Interactive How to Use StudySprint Guide */}
       <HowToUseGuide

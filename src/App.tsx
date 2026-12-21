@@ -200,60 +200,18 @@ import {
   sortSessionsNewestFirst,
 } from './utils/storage';
 
-const FALLBACK_DECKS_KEY = 'studysprint_flashcard_decks_v1';
-const FALLBACK_CARDS_KEY = 'studysprint_flashcards_v1';
-const FALLBACK_NOTES_KEY = 'studysprint_notes_v1';
-const FALLBACK_SUBJECTS_KEY = 'studysprint_subjects_v1';
-const FALLBACK_CHAPTERS_KEY = 'studysprint_chapters_v1';
-const FALLBACK_AI_CHATS_KEY = 'studysprint_ai_chats_v1';
-const CLOUD_OFFLINE_CACHE_PREFIX = 'studysprint_cloud_cache_v1_';
-
-function readCloudOfflineSnapshot(
-  uid: string
-): Omit<CloudWorkspaceSnapshot, 'hasSettings'> | null {
-  try {
-    const raw = window.localStorage.getItem(`${CLOUD_OFFLINE_CACHE_PREFIX}${uid}`);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Omit<CloudWorkspaceSnapshot, 'hasSettings'>;
-    if (!parsed || typeof parsed !== 'object' || !parsed.settings) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-function writeCloudOfflineSnapshot(
-  uid: string,
-  snap: Omit<CloudWorkspaceSnapshot, 'hasSettings'>
-): void {
-  try {
-    window.localStorage.setItem(
-      `${CLOUD_OFFLINE_CACHE_PREFIX}${uid}`,
-      JSON.stringify(snap)
-    );
-  } catch {
-    // Ignore quota errors gracefully
-  }
-}
-
-function readFallbackJson<T>(key: string): T[] {
-  try {
-    const raw = window.localStorage.getItem(key);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as T[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeFallbackJson<T>(key: string, items: T[]): void {
-  try {
-    window.localStorage.setItem(key, JSON.stringify(items));
-  } catch {
-    // Ignore storage quota errors in fallback mode
-  }
-}
+import {
+  FALLBACK_AI_CHATS_KEY,
+  FALLBACK_CARDS_KEY,
+  FALLBACK_CHAPTERS_KEY,
+  FALLBACK_DECKS_KEY,
+  FALLBACK_NOTES_KEY,
+  FALLBACK_SUBJECTS_KEY,
+  readCloudOfflineSnapshot,
+  readFallbackJson,
+  writeCloudOfflineSnapshot,
+  writeFallbackJson,
+} from './utils/workspaceCache';
 
 export function App() {
   const [hasAcceptedTerms, setHasAcceptedTerms] = useState<boolean>(() =>
@@ -4511,6 +4469,15 @@ export function App() {
                 });
                 setActiveSection('ai-assistant');
               }}
+              onOpenNoteStudyKit={(note) => {
+                setAiInitialContext({
+                  tab: 'quiz',
+                  noteId: note.id,
+                  subject: note.subject,
+                  chapter: note.chapter || note.title,
+                });
+                setActiveSection('ai-assistant');
+              }}
               onNavigate={setActiveSection}
               onNotify={addToast}
             />
@@ -4581,6 +4548,24 @@ export function App() {
                   subject: subj,
                   topic: `Weak Topic Drill: ${topicText}`,
                 });
+              }}
+              onScheduleAllWeakTopics={(items) => {
+                const startDow = new Date().getDay();
+                const slots = ['17:30', '18:30', '19:30'];
+                items.forEach((entry, idx) => {
+                  handleAddPlannerBlock({
+                    dayOfWeek: ((startDow + idx) % 7) as WeekdayNumber,
+                    startTime: slots[idx % slots.length],
+                    durationMinutes: 45,
+                    subject: entry.subject,
+                    topic: `Weak Topic Drill: ${entry.topic}`,
+                    priority: 'high',
+                  });
+                });
+                addToast(
+                  'success',
+                  `Scheduled ${items.length} weak-topic review ${items.length === 1 ? 'block' : 'blocks'} in your Study Planner.`
+                );
               }}
               onConvertQuestionToFlashcard={handleConvertQuestionToFlashcard}
               isOnline={effectiveIsOnline}
@@ -4664,7 +4649,18 @@ export function App() {
               onNotify={addToast}
               onSaveGeneratedFlashcards={handleSaveGeneratedFlashcards}
               onSaveGeneratedQuizQuestions={handleSaveGeneratedQuizQuestions}
-              subjects={subjects.map((s) => s.name)}
+              onOpenInAiAssistant={(params) => {
+                setAiInitialContext({
+                  tab: 'doc-analyzer',
+                  blobId: params.blobId,
+                  subject: params.subject,
+                  chapter: params.chapter,
+                });
+                setActiveSection('ai-assistant');
+              }}
+              subjects={existingSubjects}
+              flashcardDecks={flashcardDecks}
+              isOnline={effectiveIsOnline}
             />
           )}
 
@@ -4724,6 +4720,7 @@ export function App() {
               analytics={analytics}
               totalSessionsCount={sessions.length}
               subjectPreferences={settings.subjectPreferences}
+              isOnline={effectiveIsOnline}
               onOpenNewSession={(subj) => handleOpenNewSession(subj)}
             />
           )}

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   CheckSquare,
   ChevronDown,
@@ -35,6 +35,33 @@ export const StudyTasksWidget: React.FC<StudyTasksWidgetProps> = ({
   const [expanded, setExpanded] = useState(() =>
     tasks.some((t) => !t.completed)
   );
+  const [pulsingTaskIds, setPulsingTaskIds] = useState<Record<string, boolean>>({});
+  const pulseTimersRef = useRef<Record<string, number>>({});
+
+  useEffect(() => {
+    const timers = pulseTimersRef.current;
+    return () => {
+      Object.values(timers).forEach((timerId) => window.clearTimeout(timerId));
+    };
+  }, []);
+
+  const handleToggleWithPulse = (taskId: string, currentlyCompleted: boolean) => {
+    if (!currentlyCompleted) {
+      setPulsingTaskIds((prev) => ({ ...prev, [taskId]: true }));
+      if (pulseTimersRef.current[taskId]) {
+        window.clearTimeout(pulseTimersRef.current[taskId]);
+      }
+      pulseTimersRef.current[taskId] = window.setTimeout(() => {
+        setPulsingTaskIds((prev) => {
+          const next = { ...prev };
+          delete next[taskId];
+          return next;
+        });
+        delete pulseTimersRef.current[taskId];
+      }, 560);
+    }
+    onToggleTask(taskId);
+  };
 
   const completedCount = tasks.filter((t) => t.completed).length;
   const pendingCount = tasks.length - completedCount;
@@ -175,16 +202,24 @@ export const StudyTasksWidget: React.FC<StudyTasksWidgetProps> = ({
                 <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
                   <button
                     type="button"
-                    onClick={() => onToggleTask(task.id)}
+                    onClick={() => handleToggleWithPulse(task.id, task.completed)}
                     aria-label={
                       task.completed
                         ? `Mark "${task.title}" incomplete`
                         : `Mark "${task.title}" completed`
                     }
-                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-teal-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-teal-400"
+                    className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-zinc-500 transition-all duration-200 ease-out active:scale-90 hover:bg-zinc-100 hover:text-teal-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-teal-400 ${
+                      pulsingTaskIds[task.id] && task.completed
+                        ? 'ss-check-pulse-teal'
+                        : ''
+                    }`}
                   >
                     {task.completed ? (
-                      <CheckSquare className="h-4 w-4 text-teal-600 dark:text-teal-400" />
+                      <CheckSquare
+                        className={`h-4 w-4 text-teal-600 dark:text-teal-400 ${
+                          pulsingTaskIds[task.id] ? 'ss-check-icon-pop' : ''
+                        }`}
+                      />
                     ) : (
                       <Square className="h-4 w-4" />
                     )}
